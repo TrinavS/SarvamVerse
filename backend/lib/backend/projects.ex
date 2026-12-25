@@ -50,35 +50,39 @@ defmodule Backend.Projects do
 
                   to_change =
                     Repo.get_by(ProjectMembership,
-                      user_id: to_change.id,
+                      user_id: user_to_change.id,
                       project_id: attrs["project_id"]
                     )
 
-                  case role do
-                    :owner ->
-                      to_change
-                      |> Ecto.Changeset.change(role: :owner)
-                      |> Repo.update()
+                  if to_change do
+                    case role do
+                      :owner ->
+                        to_change
+                        |> Ecto.Changeset.change(role: :owner)
+                        |> Repo.update()
 
-                      Repo.get(Backend.Accounts.User, user_id)
-                      |> Ecto.Changeset.change(role: :collaborator)
-                      |> Repo.update()
+                        Repo.get(Backend.Accounts.User, user_id)
+                        |> Ecto.Changeset.change(role: :collaborator)
+                        |> Repo.update()
 
-                      {:ok, :role_changes}
+                        {:ok, :role_changes}
 
-                    :collaborator ->
-                      to_change
-                      |> Ecto.Changeset.change(role: :collaborator)
-                      |> Repo.update()
+                      :collaborator ->
+                        to_change
+                        |> Ecto.Changeset.change(role: :collaborator)
+                        |> Repo.update()
 
-                      {:ok, :role_changed}
+                        {:ok, :role_changed}
 
-                    :user ->
-                      to_change
-                      |> Ecto.Changeset.change(role: :user)
-                      |> Repo.update()
+                      :user ->
+                        to_change
+                        |> Ecto.Changeset.change(role: :user)
+                        |> Repo.update()
 
-                      {:ok, :role_changed}
+                        {:ok, :role_changed}
+                    else
+                      {:error, "Need to add a func to add user"}
+                    end
                   end
               end
           end

@@ -1,5 +1,13 @@
 <script lang="ts">
-  import type { FromUi, ToUi } from "../../src/protocol.ts";
+  import { TABS, type FromUi, type Tab, type ToUi } from "../../src/protocol.ts";
+  import { GUIDANCE } from "../../src/legal/guidance.ts";
+  import { Desk } from "./desk.svelte.ts";
+  import DocumentTab from "./DocumentTab.svelte";
+  import DraftTab from "./DraftTab.svelte";
+  import { LEGAL } from "./legal-text.ts";
+  import ListenTab from "./ListenTab.svelte";
+  import { capture, type Source } from "./live.ts";
+  import ScamTab from "./ScamTab.svelte";
   import { record } from "./recorder.ts";
   import { TEXT } from "./text.ts";
 
@@ -29,14 +37,27 @@
   let stats = $state<Of<"stats"> | null>(null);
   let result = $state<Of<"result"> | null>(null);
 
+  const desk = new Desk();
+  let told = $state(false);
+  let source = $state<Source>("mic");
+  let speakEnd = $state(false);
+  let stopSound: (() => void) | null = null;
+
   const t = $derived(TEXT[language]!);
+  const l = $derived(LEGAL[language]!);
+  const guide = $derived(GUIDANCE[language]!);
+  const example = $derived(
+    desk.tab === "home" ? l.homeExample : desk.tab === "document" ? (desk.document ? l.documentExample : "")
+    : (desk.tab === "scam" || desk.tab === "draft") && desk.form ? l.formExample
+    : desk.tab === "scam" ? l.scamExample : desk.tab === "draft" ? l.homeExample
+    : site.startsWith("app:") ? t.appExample[site.slice(4)] : site.includes("wikipedia.org") ? t.wikiExample : t.example);
   const replyTo = $derived(approval?.id ?? script?.id ?? question?.id ?? null);
-  let typeBox: HTMLInputElement;
+  let typeBox = $state<HTMLInputElement>();
   const player = new Audio();
   let stopRecording = () => {};
 
   const socket = new WebSocket(`ws://${location.host}/?token=${location.hash.slice(1)}`);
-  socket.onclose = () => { connected = false; running = waiting = false; approval = script = question = stage = null; };
+  socket.onclose = () => { connected = false; running = waiting = false; stopSound?.(); stopSound = null; desk.live = "off"; desk.thinking = false; approval = script = question = stage = null; };
   socket.onmessage = (event) => receive(JSON.parse(event.data));
 
   const send = (message: FromUi) => {
@@ -44,7 +65,36 @@
   };
   const saveSettings = () => send({ type: "settings", readBack, showWindow, site, language });
 
+  function openTab(tab: Tab) {
+    desk.tab = tab;
+    heard = notice = "";
+    send({ type: "tab", tab });
+  }
+
+  async function startLive() {
+    notice = "";
+    player.pause();
+    desk.live = "starting";
+    const sound = await capture(source, (chunk) => {
+      if (socket.readyState === WebSocket.OPEN && desk.live === "on") socket.send(chunk);
+    }, () => stopLive()).catch(() => "mic" as const);
+    if (typeof sound === "string") {
+      desk.live = "off";
+      notice = sound === "mic" ? t.mic : l.noTabSound;
+      return;
+    }
+    stopSound = sound;
+    send({ type: "live-start" });
+  }
+  function stopLive() {
+    stopSound?.();
+    stopSound = null;
+    send({ type: "live-stop", speak: speakEnd });
+  }
+
   function receive(message: ToUi) {
+    desk.receive(message);
+    if (message.type === "live" && message.state === "off") { stopSound?.(); stopSound = null; }
     switch (message.type) {
       case "ready": site = demoSite = message.site; saveSettings(); break;
       case "transcript": heard = message.text; waiting = false; notice = ""; break;
@@ -153,9 +203,26 @@
     {/each}
   </div>
 </header>
+<nav>
+  {#each TABS as tab}<button type="button" aria-current={desk.tab === tab ? "page" : undefined} onclick={() => openTab(tab)}>{l.tabs[tab]}</button>{/each}
+</nav>
 
 <main>
   <section class="talk">
+    {#if desk.tab === "listen"}
+      <label class="switch"><input type="checkbox" bind:checked={told} disabled={desk.live !== "off"} />{l.told}</label>
+      {#each [["mic", l.mic], ["tab", l.tab]] as const as [value, label]}
+        <label class="switch"><input type="radio" name="source" {value} bind:group={source} disabled={desk.live !== "off"} />{label}</label>
+      {/each}
+      <label class="switch"><input type="checkbox" bind:checked={speakEnd} />{l.speakEnd}</label>
+      {#if desk.live === "off"}
+        <button type="button" class="mic" disabled={!connected || !told} onclick={startLive}>{l.start}</button>
+      {:else}
+        <button type="button" class="mic recording" disabled={desk.live === "starting"} onclick={stopLive}>{desk.live === "starting" ? l.starting : l.stop}</button>
+      {/if}
+      <p class="notice" role="status">{connected ? notice : t.offline}</p>
+      <p class="reason">{l.listenNote}</p>
+    {:else}
     <button type="button" class={["mic", { recording }]} disabled={!connected || waiting}
       onpointerdown={(event) => { if (event.button === 0) press(); }}
       onkeydown={(event) => talkKey(event, true)} onkeyup={(event) => talkKey(event, false)}>
@@ -163,7 +230,7 @@
       <span>{recording ? t.listening : opening ? t.opening : waiting ? t.thinking : t.hold}</span>
     </button>
 
-    <p class="heard" aria-live="polite">{heard || (site.startsWith("app:") ? t.appExample[site.slice(4)] : site.includes("wikipedia.org") ? t.wikiExample : t.example)}</p>
+    <p class="heard" aria-live="polite">{heard || example}</p>
     <p class="notice" role="status">{connected ? notice : t.offline}</p>
 
     <form onsubmit={submitText}>
@@ -171,8 +238,9 @@
       <button disabled={!connected || !typed.trim()}>{t.send}</button>
     </form>
 
+    {#if desk.tab === "tasks"}
     <button type="button" class="make-video" disabled={!connected || running || site.startsWith("app:")}
-      onclick={() => { typed = t.videoRequest; typeBox.focus(); }}>{t.makeVideo}</button>
+      onclick={() => { typed = t.videoRequest; typeBox?.focus(); }}>{t.makeVideo}</button>
 
     <div class="settings">
       <div class="sites">
@@ -190,9 +258,23 @@
       <label class="switch"><input type="checkbox" bind:checked={showWindow} onchange={saveSettings} disabled={running} />{t.showWindow}</label>
       <p>{t.showWindowNote}</p>
     </div>
+    {/if}
+    {/if}
   </section>
 
   <section class="activity">
+    {#if desk.tab === "home"}
+      <h1 class="lead">{l.homeTitle}</h1>
+      <div class="cards">
+        {#each ["document", "listen", "scam", "draft", "tasks"] as const as tab}
+          <button type="button" onclick={() => openTab(tab)}><strong>{l.tabs[tab]}</strong><span>{l.about[tab]}</span></button>
+        {/each}
+      </div>
+    {:else if desk.tab === "document"}<DocumentTab {desk} {l} {language} {send} />
+    {:else if desk.tab === "listen"}<ListenTab {desk} {l} {language} />
+    {:else if desk.tab === "scam"}<ScamTab {desk} {l} {language} {send} focus={() => typeBox?.focus()} />
+    {:else if desk.tab === "draft"}<DraftTab {desk} {l} {language} {send} />
+    {:else}
     {#if running}
       <div class="status"><h1>{t.working}</h1><button type="button" class="stop" onclick={cancel}>{t.stop}</button></div>
       {#if stage && !script && !approval}<p class="summary" role="status">{t.stages[stage]}…</p>{/if}
@@ -251,5 +333,15 @@
     {#if stats}
       <p class="stats">{stats.modelCalls} model calls · {stats.inputTokens + stats.outputTokens} tokens · {(stats.sarvamMs / 1000).toFixed(1)} s Sarvam time</p>
     {/if}
+    {/if}
   </section>
 </main>
+
+{#if desk.scam?.level === "alert" && !desk.dismissed}
+  <div class="alarm" role="alertdialog" aria-labelledby="alarm-title">
+    <h1 id="alarm-title">{guide.alertTitle}</h1>
+    <ul>{#each guide.alertSteps as step}<li>{step}</li>{/each}</ul>
+    {#if desk.scam.signs.length}<p>{l.heardSigns}: {desk.scam.signs.map((sign) => guide.signs[sign]).join(" · ")}</p>{/if}
+    <button type="button" onclick={() => { desk.dismissed = true; }}>{l.close}</button>
+  </div>
+{/if}

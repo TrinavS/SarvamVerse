@@ -43,3 +43,36 @@ export function sarvamRequestCheck(client: SarvamClient): CheckRequest {
     throw new InvalidPlanError("The request could not be understood. Please try again");
   };
 }
+
+export const ROUTES = ["document", "listen", "scam", "report", "rent", "deposit", "consumer", "other"] as const;
+export type RouteKind = (typeof ROUTES)[number];
+
+const ROUTE_SYSTEM = `You send a person's request to the right part of an app. Reply with JSON.
+kind:
+- document: a question about a document, policy, contract or agreement they have
+- listen: they want the app to listen while someone explains something to them
+- scam: they describe a suspicious or threatening call or message, or ask if something is a scam
+- report: they lost money to fraud or want to report a cybercrime
+- rent: they want a rent agreement written
+- deposit: they want a letter asking a landlord to return a deposit
+- consumer: they want a complaint letter to a company or shop
+- other: anything else, such as filling a web form, a search, a sum, a note or a video`;
+
+/** Used on the home and writing screens, where the words alone decide what to open. */
+export function sarvamRouter(client: SarvamClient): (text: string, signal: AbortSignal) => Promise<RouteKind> {
+  return async (text, signal) => {
+    const raw = await client.chat([
+      { role: "system", content: ROUTE_SYSTEM }, { role: "user", content: `Request: ${text}` },
+    ], { name: "route", schema: {
+      type: "object", additionalProperties: false, required: ["kind"], properties: { kind: { type: "string", enum: ROUTES } },
+    } }, signal, 512);
+    try {
+      const { kind } = JSON.parse(raw) as { kind?: unknown };
+      const known = ROUTES.find((route) => route === kind);
+      if (known) return known;
+    } catch {
+      // Falls through: the browser agent checks the request again.
+    }
+    return "other";
+  };
+}

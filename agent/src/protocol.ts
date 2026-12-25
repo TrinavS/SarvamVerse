@@ -1,8 +1,27 @@
 import type { Approval, Step, TaskResult } from "./agent.ts";
+import type { Answer, KeyPoint } from "./legal/answer.ts";
+import type { DocumentProblem, LegalDocument } from "./legal/document.ts";
+import type { DocLanguage, FormKind, Values } from "./legal/fields.ts";
+import type { ClaimCheck, Line } from "./legal/listen.ts";
+import type { Sign } from "./legal/scam.ts";
 import type { ScriptLine, VideoStage } from "./video.ts";
 
 /** Messages between the local page and the runtime. Change VERSION if a shape changes. */
-export const VERSION = 3;
+export const VERSION = 4;
+
+export const TABS = ["home", "document", "listen", "scam", "draft", "tasks"] as const;
+export type Tab = (typeof TABS)[number];
+
+export interface FormState {
+  kind: FormKind;
+  language: DocLanguage;
+  values: Values;
+  missing: string[];
+  /** What to say next, in the page's language. */
+  next: string;
+  /** The finished text, once nothing is missing. */
+  text: string | null;
+}
 
 export type FromUi =
   | { type: "settings"; readBack: boolean; showWindow: boolean; site: string; language: string }
@@ -16,6 +35,18 @@ export type FromUi =
   | { type: "show-video" }
   /** Save the last approved form and open it in the text editor. */
   | { type: "receipt" }
+  /** The tab decides what the user's words are for. */
+  | { type: "tab"; tab: Tab }
+  | { type: "forget-document" }
+  /** Sound follows as binary messages. */
+  | { type: "live-start" }
+  | { type: "live-stop"; speak: boolean }
+  | { type: "form-start"; form: FormKind; language: DocLanguage }
+  | { type: "form-language"; language: DocLanguage }
+  | { type: "form-set"; key: string; value: string }
+  | { type: "form-save"; text: string }
+  | { type: "form-close" }
+  | { type: "show-saved" }
   | { type: "cancel" };
 
 export interface Stats {
@@ -44,4 +75,21 @@ export type ToUi =
   | { type: "notice"; text: string }
   | ({ type: "stats" } & Stats)
   | { type: "result"; status: TaskResult["status"]; summary: string; receipt: boolean; video: string | null }
-  | { type: "receipt-saved"; file: string };
+  | { type: "receipt-saved"; file: string }
+  /** The user's words opened another tab. */
+  | { type: "tab"; tab: Tab }
+  | { type: "thinking" }
+  | { type: "document"; document: LegalDocument | null }
+  | { type: "document-problem"; problem: DocumentProblem }
+  | { type: "points"; points: KeyPoint[] }
+  | ({ type: "answer"; question: string } & Answer)
+  | { type: "live"; state: "starting" | "on" | "off" }
+  | { type: "live-partial"; text: string }
+  | { type: "live-line"; line: Line }
+  /** Null means these lines could not be checked. */
+  | { type: "live-checks"; lines: number[]; checks: ClaimCheck[] | null }
+  | { type: "live-summary"; text: string }
+  | { type: "live-error"; text: string }
+  | { type: "scam"; level: "none" | "watch" | "alert"; signs: Sign[] }
+  | { type: "form"; form: FormState | null }
+  | { type: "saved"; files: string[] };

@@ -80,6 +80,7 @@ async function withUi(
   page.on("pageerror", (error) => errors.push(error.message));
   try {
     await page.goto(server.url);
+    await page.getByRole("navigation").getByRole("button", { name: "और काम" }).click();
     await run(page);
     assert.deepEqual(errors, []);
   } finally {

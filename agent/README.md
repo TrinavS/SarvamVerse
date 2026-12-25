@@ -33,6 +33,40 @@ Open the link it prints and allow the microphone. Tap the blue button and say:
 
 It starts with made-up details from `profile.example.json`. To use your own, copy that file to `.data/profile.json`, which git ignores.
 
+## Legal and scam help
+
+| Section | What it does |
+|---|---|
+| My document | Reads a PDF, Word file or photo of up to 20 pages. Ask in your language and see the exact words that answer you. |
+| Listen live | Listens while someone explains a document, by microphone or from a browser tab. Marks what is different from the document or not in it. |
+| Scam help | Spots signs of "digital arrest" and similar scams, and prepares a cybercrime complaint for you to file. |
+| Write a document | Fills in a rent agreement, a deposit letter or a complaint to a company, and saves it as PDF and Word. |
+
+Try it with the made-up policy in `samples/policy.pdf`.
+
+**This is not legal advice.** For free legal aid in India, call 15100 (NALSA). If you lost money to fraud, call 1930 at once.
+
+- Every quote is checked against the document by code. An answer without a real quote is shown as "not found".
+- Anything that couldn't be compared is marked, never shown as a match.
+- Warnings and safety steps are fixed text based on official advice (sources in `src/legal/guidance.ts`), not written by the model.
+- It never says a call is safe, and it can't hear a phone call unless the phone is on speaker.
+- It never submits a complaint. You do that yourself on cybercrime.gov.in.
+
+What goes to Sarvam: the document's text, your questions and live sound. Aadhaar, PAN, phone and account numbers are hidden in text first, but names and addresses are not. Scans, photos and Word files are sent whole, only after you agree, and Sarvam's document service keeps them for 8 days.
+
+Needs `poppler-utils` for PDFs, and LibreOffice for Word files.
+
+### Live results so far
+
+| Test | Result |
+|---|---|
+| Live transcription of 8 synthetic sentences in Hindi, Tamil and English | 8 of 8 correct |
+| Scam or not, 12 made-up calls | 11 of 12. A chat about scam news raised a false alarm. Fixed, not yet retested. |
+| False claims caught, 8 made-up | 5 of 8. Fixes made, not yet retested. |
+| False alarms on 12 other claims | 2. Fixes made, not yet retested. |
+
+Real voices, scanned documents and drafting by voice have not been tested with Sarvam yet.
+
 ## Explainer videos
 
 Choose a website, then say "इस वेबसाइट का एक मिनट का वीडियो बनाओ" or press **Make a video**.

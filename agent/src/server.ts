@@ -14,7 +14,10 @@ import { languageOf, phrase, phraseLanguage, type PhraseKey } from "./phrases.ts
 import { sarvamPlanner } from "./planner.ts";
 import { sarvamRequestCheck } from "./request.ts";
 import type { Profile } from "./profile.ts";
-import { VERSION, type FromUi, type Stats, type ToUi } from "./protocol.ts";
+import { LegalDesk } from "./legal/desk.ts";
+import { MAX_FILE_BYTES } from "./legal/document.ts";
+import { FORM_KINDS } from "./legal/fields.ts";
+import { TABS, VERSION, type FromUi, type Stats, type Tab, type ToUi } from "./protocol.ts";
 import { openReceipt, type Receipt } from "./receipt.ts";
 import { SarvamClient, type CallStats } from "./sarvam.ts";
 import { makeVideo } from "./video.ts";
@@ -44,6 +47,9 @@ export interface ServerOptions {
   desktop?: Desktop;
   notesFolder?: string;
   videoFolder?: string;
+  legalFolder?: string;
+  /** Replaces Sarvam's live transcription in tests. */
+  liveUrl?: string;
   saveReceipt?: (receipt: Receipt) => Promise<string>;
 }
 
@@ -57,6 +63,11 @@ export async function startServer(options: ServerOptions) {
     if (path === "/video") {
       const video = request.headers.host === host && hasToken(request, token) ? session?.video : null;
       if (video) return sendVideo(request, response, video);
+    }
+    if (path === "/document" && request.method === "POST") {
+      const desk = isTrusted(request, host, token) ? session?.desk : null;
+      if (!desk) return void response.writeHead(403, HEADERS).end();
+      return receiveDocument(request, response, desk);
     }
     const file = path === "/" ? "index.html" : path.slice(1);
     const known = request.headers.host === host && /^(index\.html|assets\/[\w-]+(\.[\w-]+)*)$/.test(file);
@@ -121,6 +132,26 @@ function isTrusted(request: IncomingMessage, host: string, token: string): boole
   return request.headers.host === host && request.headers.origin === `http://${host}` && hasToken(request, token);
 }
 
+async function receiveDocument(request: IncomingMessage, response: ServerResponse, desk: LegalDesk) {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  try {
+    for await (const chunk of request as AsyncIterable<Buffer>) {
+      size += chunk.length;
+      // Keep one byte too many, so the reader reports the file as too large.
+      if (size <= MAX_FILE_BYTES + chunk.length) chunks.push(chunk);
+    }
+    const query = new URL(request.url ?? "/", "http://localhost").searchParams;
+    await desk.open(Buffer.concat(chunks), query.get("name") ?? "", query.get("send") === "yes");
+    response.writeHead(204, HEADERS).end();
+  } catch (error) {
+    if (!response.destroyed) {
+      response.writeHead(500, { ...HEADERS, "Content-Type": "text/plain; charset=utf-8" })
+        .end(error instanceof Error ? error.message.split("\n")[0] : "The document could not be read");
+    }
+  }
+}
+
 /** Supports ranges, which browsers need for skipping through a video. */
 async function sendVideo(request: IncomingMessage, response: ServerResponse, file: string) {
   const size = (await stat(file).catch(() => null))?.size;
@@ -151,6 +182,8 @@ class Session {
   private readonly desktop: Desktop;
   /** The video made by the latest task, the only one the page can load. */
   video: string | null = null;
+  readonly desk: LegalDesk;
+  private tab: Tab = "home";
   private speech = new AbortController();
   private receipt: Receipt | null = null;
   private looking: Promise<void> | null = null;
@@ -163,7 +196,17 @@ class Session {
     this.desktop = options.desktop ?? new GnomeDesktop();
     this.settings = { readBack: false, showWindow: false, site: options.site, language: "hi-IN" };
     this.client = new SarvamClient(options.apiKey, (call) => this.count(call), options.fetchFn);
-    ws.on("message", (raw) => {
+    this.desk = new LegalDesk({
+      client: this.client, apiKey: options.apiKey, liveUrl: options.liveUrl, folder: options.legalFolder, desktop: this.desktop,
+      send: (message) => {
+        if (message.type === "tab") this.tab = message.tab;
+        this.send(message);
+      },
+      say: (text, language) => this.say(text, language),
+      language: () => this.settings.language,
+    });
+    ws.on("message", (raw, isBinary) => {
+      if (isBinary) return this.desk.liveAudio(raw as Buffer);
       const message = parseMessage(String(raw));
       if (!message) return this.send({ type: "notice", text: "The page sent something unexpected" });
       this.receive(message).catch((error: unknown) => {
@@ -177,6 +220,7 @@ class Session {
     this.listening?.abort();
     this.speech.abort();
     this.task?.cancel.abort();
+    await this.desk.close();
     await this.running;
     await this.browser?.close().catch(() => {});
     this.browser = null;
@@ -202,7 +246,20 @@ class Session {
         const file = await (this.options.saveReceipt ?? openReceipt)(this.receipt);
         return this.send({ type: "receipt-saved", file });
       }
+      case "tab":
+        this.tab = message.tab;
+        return;
+      case "forget-document": return this.desk.forget();
+      case "live-start": return this.desk.startLive();
+      case "live-stop": return this.desk.stopLive(true, message.speak);
+      case "form-start": return this.desk.startForm(message.form, message.language);
+      case "form-language": return this.desk.setLanguage(message.language);
+      case "form-set": return this.desk.setField(message.key, message.value);
+      case "form-save": return this.desk.save(message.text);
+      case "form-close": return this.desk.closeForm();
+      case "show-saved": return this.desk.showSaved();
       case "cancel":
+        this.desk.stop();
         this.listening?.abort();
         this.speech.abort();
         this.task?.cancel.abort();
@@ -239,6 +296,18 @@ class Session {
     }
     this.send({ type: "transcript", text, language });
     if (replyTo !== null) return this.task?.link.reply(replyTo, text);
+    if (this.tab !== "tasks") {
+      const cancelled = (error: unknown) => error instanceof Error && error.name === "AbortError";
+      this.desk.hear(this.tab, text, language).then((task) => {
+        if (task === null) return;
+        this.tab = "tasks";
+        this.send({ type: "tab", tab: "tasks" });
+        this.hear(task, language, null);
+      }).catch((error: unknown) => {
+        if (!cancelled(error)) this.send({ type: "notice", text: error instanceof Error ? error.message : String(error) });
+      });
+      return;
+    }
     if (this.task) return this.send({ type: "notice", text: "A task is already running. Stop it first." });
     this.running = this.run(text, language);
   }
@@ -421,6 +490,12 @@ export function parseMessage(raw: string): FromUi | null {
     : data.type === "script" ? id(data.id) && (data.yes === null || typeof data.yes === "boolean") &&
       Array.isArray(data.sentences) && data.sentences.every((line) => typeof line === "string" && line.length <= 1000)
     : data.type === "approve" ? id(data.id) && typeof data.yes === "boolean"
-    : data.type === "cancel" || data.type === "receipt" || data.type === "show-video";
+    : data.type === "tab" ? TABS.some((tab) => tab === data.tab)
+    : data.type === "live-stop" ? typeof data.speak === "boolean"
+    : data.type === "form-start" ? FORM_KINDS.some((kind) => kind === data.form) && (data.language === "en" || data.language === "hi")
+    : data.type === "form-language" ? data.language === "en" || data.language === "hi"
+    : data.type === "form-set" ? text("key") && text("value")
+    : data.type === "form-save" ? text("text") && (data.text as string).length <= 40_000
+    : ["forget-document", "live-start", "form-close", "show-saved"].includes(data.type as string) || data.type === "cancel" || data.type === "receipt" || data.type === "show-video";
   return valid ? (data as unknown as FromUi) : null;
 }

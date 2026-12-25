@@ -163,6 +163,7 @@ test("in the app: edit the script, watch the video, and get an honest no for oth
     page.setDefaultTimeout(20_000);
     await page.goto(server.url);
     await page.getByRole("button", { name: "English" }).click();
+    await page.getByRole("navigation").getByRole("button", { name: "Other tasks" }).click();
     await page.getByRole("button", { name: "Make a video" }).click();
     await page.keyboard.press("Enter");
     await page.getByRole("textbox", { name: "Crowd Twin" }).first().fill("My own words.");

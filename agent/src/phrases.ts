@@ -73,7 +73,14 @@ export function phrase(language: string, key: PhraseKey): string {
 
 /** For typed text. Romanised Hindi can't be told apart from English, so use the chosen language. */
 export function languageOf(text: string, fallback: string): string {
-  if (/\p{Script=Tamil}/u.test(text)) return "ta-IN";
-  if (/\p{Script=Devanagari}/u.test(text)) return "hi-IN";
+  const scripts: [RegExp, string][] = [
+    [/\p{Script=Tamil}/u, "ta-IN"], [/\p{Script=Bengali}/u, "bn-IN"], [/\p{Script=Telugu}/u, "te-IN"],
+    [/\p{Script=Kannada}/u, "kn-IN"], [/\p{Script=Malayalam}/u, "ml-IN"], [/\p{Script=Gujarati}/u, "gu-IN"],
+    [/\p{Script=Gurmukhi}/u, "pa-IN"], [/\p{Script=Oriya}/u, "od-IN"],
+  ];
+  const known = scripts.find(([script]) => script.test(text));
+  if (known) return known[1];
+  // Marathi uses the same letters as Hindi.
+  if (/\p{Script=Devanagari}/u.test(text)) return fallback === "mr-IN" ? fallback : "hi-IN";
   return fallback;
 }

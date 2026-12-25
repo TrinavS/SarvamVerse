@@ -1,12 +1,14 @@
 const BASE_URL = "https://api.sarvam.ai";
 
 export interface CallStats {
-  kind: "chat" | "speech-to-text" | "text-to-speech";
+  kind: "chat" | "speech-to-text" | "text-to-speech" | "document";
   ms: number;
   inputTokens: number;
   cachedTokens: number;
   outputTokens: number;
 }
+
+export type Effort = "low" | "medium" | "high";
 
 export interface ChatMessage {
   role: "system" | "user" | "assistant";
@@ -48,10 +50,11 @@ export class SarvamClient {
     signal?: AbortSignal,
     // Plans use about 100 to 200 tokens. This caps the cost and delay of a runaway reply.
     maxTokens = 1024,
+    effort: Effort = "low",
   ): Promise<string> {
     // JSON replies occasionally run on until the limit. A second try nearly always works.
-    const reply = (await this.chatOnce(messages, format, maxTokens, signal)) ??
-      (await this.chatOnce(messages, format, maxTokens, signal));
+    const reply = (await this.chatOnce(messages, format, maxTokens, effort, signal)) ??
+      (await this.chatOnce(messages, format, maxTokens, effort, signal));
     if (reply === null) throw new SarvamError(200, "The reply was cut off twice");
     return reply;
   }
@@ -61,6 +64,7 @@ export class SarvamClient {
     messages: ChatMessage[],
     format: { name: string; schema: object },
     maxTokens: number,
+    effort: Effort,
     signal?: AbortSignal,
   ): Promise<string | null> {
     const { data, ms } = await this.post<ChatResponse>("/v2/chat/completions", () => ({
@@ -68,7 +72,7 @@ export class SarvamClient {
       body: JSON.stringify({
         model: "sarvam-105b",
         messages,
-        reasoning_effort: "low",
+        reasoning_effort: effort,
         temperature: 0.2,
         max_tokens: maxTokens,
         response_format: { type: "json_schema", json_schema: { ...format, strict: true } },
@@ -121,6 +125,44 @@ export class SarvamClient {
     const audio = data.audios?.[0];
     if (!audio) throw new SarvamError(200, "No audio was returned");
     return Buffer.from(audio, "base64");
+  }
+
+  /** Reads a scan, photo or Word file. Returns the text of each page. */
+  async readDocument(file: Blob, filename: string, signal?: AbortSignal): Promise<string[]> {
+    const started = performance.now();
+    const { data: job } = await this.post<{ job_id: string }>("/doc-ai/v1/job/parse", () => {
+      const body = new FormData();
+      body.set("file", file, filename);
+      body.set("output_format", "json");
+      body.set("content_type", "mixed");
+      return { body };
+    }, signal);
+    const path = `/doc-ai/v1/job/${encodeURIComponent(job.job_id)}`;
+    for (const deadline = started + 180_000; ;) {
+      const { status, error } = await this.get<{ status: string; error?: { message?: string } | null }>(`${path}/status`, signal);
+      if (status === "completed") break;
+      // A contract with missing pages would give wrong answers.
+      if (status === "partially_completed") throw new SarvamError(200, "Some pages could not be read. Try a clearer copy");
+      if (status !== "pending" && status !== "running") throw new SarvamError(200, error?.message ?? "The document could not be read");
+      if (performance.now() > deadline) throw new SarvamError(200, "Reading the document took too long");
+      await new Promise((resolve) => setTimeout(resolve, 1_000));
+    }
+    const { documents } = await this.get<{
+      documents: { pages: { blocks: { text?: string; reading_order?: number }[] }[] }[];
+    }>(`${path}/results`, signal);
+    this.onCall({ kind: "document", ms: Math.round(performance.now() - started), inputTokens: 0, cachedTokens: 0, outputTokens: 0 });
+    return documents.flatMap(({ pages }) => pages.map(({ blocks }) =>
+      [...blocks].sort((a, b) => (a.reading_order ?? 0) - (b.reading_order ?? 0)).map(({ text }) => text ?? "").join("\n\n")));
+  }
+
+  private async get<T>(path: string, signal?: AbortSignal): Promise<T> {
+    signal?.throwIfAborted();
+    const timeout = AbortSignal.timeout(30_000);
+    const response = await this.fetchFn(BASE_URL + path, {
+      headers: { "api-subscription-key": this.apiKey }, signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+    });
+    if (!response.ok) throw new SarvamError(response.status, `Sarvam returned ${response.status}`);
+    return (await response.json()) as T;
   }
 
   private async post<T>(

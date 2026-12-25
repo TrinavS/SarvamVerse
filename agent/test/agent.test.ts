@@ -61,8 +61,9 @@ async function run(path: string, planner: Planner, over: Partial<UserLink> = {},
 
 const fillFirst = (s: Snapshot) => [
   act("fill", find(s, "Full name"), "{{mother.name}}"),
-  act("fill", find(s, "Date of birth"), "{{mother.dob}}"),
-  act("select", find(s, "Gender"), "{{mother.gender}}"),
+  act("fill", find(s, "Date of birth"), "{{mother.dob|DD/MM/YYYY}}"),
+  // "fill" on a dropdown is a mistake the real model makes.
+  act("fill", find(s, "Gender"), "{{mother.gender}}"),
   act("fill", find(s, "Mobile"), "{{mother.mobile}}"),
   act("fill", find(s, "Address"), "{{mother.address}}"),
 ];
@@ -71,18 +72,34 @@ const fillRest = (s: Snapshot) => [
   act("fill", find(s, "PIN code"), "{{mother.pincode}}"),
   act("click", find(s, "Submit")),
 ];
-const done = () => [act("done", null, "हो गया")];
+const done = () => [act("done", null, "{{mother.name}} हो गया")];
 
 test("fills the demo form, shows exact values, and submits after approval", async () => {
   const { result, approvals, text } = await run("/", script(fillFirst, fillRest, done));
   assert.equal(result.status, "completed", result.summary);
   assert.equal(result.modelCalls, 3);
+  assert.equal(result.summary, "Sunita Verma हो गया");
   assert.match(text, /Registration complete[\s\S]*Sunita Verma/);
   assert.equal(approvals.length, 1);
   assert.deepEqual(approvals[0]!.values.map((v) => v.value), [
     "Sunita Verma", "1961-08-14", "Female", "9000000001", "12 Example Street, Indiranagar", "Bengaluru Urban", "560038",
   ]);
   assert.doesNotMatch(result.steps.join(), /Sunita|1961/);
+});
+
+test("an incomplete form is finished before the user is asked", async () => {
+  const { result, approvals } = await run("/", script(
+    fillFirst,
+    (s) => [act("select", find(s, "District"), "{{mother.district}}"), act("click", find(s, "Submit"))],
+    (s) => [act("fill", find(s, "PIN code"), "{{mother.pincode}}"), act("click", find(s, "Submit"))],
+    done,
+  ));
+  assert.equal(result.status, "completed", result.summary);
+  assert.match(result.steps.join(), /still empty: PIN code/);
+  assert.equal(approvals.length, 1);
+  assert.deepEqual(approvals[0]!.values.map((v) => v.label), [
+    "Full name", "Date of birth", "Gender", "Mobile number", "Address", "District", "PIN code",
+  ]);
 });
 
 test("a rejected approval does not submit", async () => {

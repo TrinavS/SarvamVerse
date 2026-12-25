@@ -21,6 +21,24 @@ export function resolveValue(template: string, profile: Profile): string {
   });
 }
 
+/** For text shown or spoken to the user. Unknown keys are left as written. */
+export function revealValues(text: string, profile: Profile): string {
+  return text.replace(/\{\{[^{}]*\}\}/g, (key) => {
+    try {
+      return resolveValue(key, profile);
+    } catch {
+      return key;
+    }
+  });
+}
+
+/** Date pickers only accept YYYY-MM-DD, whatever format the model or the user chose. */
+export function toDateInput(value: string): string {
+  const match = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/.exec(value.trim());
+  // Day first, as written in India.
+  return match ? `${match[3]}-${match[2]!.padStart(2, "0")}-${match[1]!.padStart(2, "0")}` : value;
+}
+
 function formatDate(iso: string, format: string): string {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
   if (!match) return iso;

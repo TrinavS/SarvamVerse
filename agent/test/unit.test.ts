@@ -61,7 +61,7 @@ test("navigation stays on the task's website", () => {
 });
 
 test("only a clear yes counts as approval", () => {
-  for (const yes of ["Yes.", "हाँ", "हां जी!", "ஆம்", "haan"]) assert.equal(parseReply(yes), "yes", yes);
+  for (const yes of ["Y", "Yes.", "हाँ", "हां जी!", "ஆம்", "haan"]) assert.equal(parseReply(yes), "yes", yes);
   for (const no of ["no", "नहीं।", "வேண்டாம்"]) assert.equal(parseReply(no), "no", no);
   for (const other of ["", "yes but change the date", "हाँ नहीं", "submit"]) {
     assert.equal(parseReply(other), "unclear", other);
@@ -99,6 +99,12 @@ test("hiding a saved value never singles it out among choices", () => {
   assert.match(prompt, /radio "Female"/);
 });
 
+test("actions may leave out unused parts", () => {
+  assert.deepEqual(parsePlan('{"actions":[{"type":"click","id":8},{"type":"read"}]}'), [
+    { type: "click", id: 8, value: null }, { type: "read", id: null, value: null },
+  ]);
+});
+
 test("the Sarvam client reports usage and rejects cut-off replies", async () => {
   const reply = (finish_reason: string) => (async () => Response.json({
     choices: [{ finish_reason, message: { content: "{}" } }],
@@ -109,4 +115,8 @@ test("the Sarvam client reports usage and rejects cut-off replies", async () => 
   assert.equal(await new SarvamClient("k", (s) => seen.push(s.inputTokens), reply("stop")).chat([], format), "{}");
   assert.deepEqual(seen, [10]);
   await assert.rejects(new SarvamClient("k", () => {}, reply("length")).chat([], format), SarvamError);
+  let calls = 0;
+  const flaky = ((...args) => reply(calls++ ? "stop" : "length")(...args)) as typeof fetch;
+  assert.equal(await new SarvamClient("k", () => {}, flaky).chat([], format), "{}");
+  assert.equal(calls, 2);
 });

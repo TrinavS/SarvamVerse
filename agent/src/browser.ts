@@ -28,6 +28,8 @@ export interface Snapshot {
 export interface FormValue {
   label: string;
   value: string;
+  /** Required but still empty. */
+  missing: boolean;
 }
 
 export interface Outcome {
@@ -185,25 +187,29 @@ export class AgentBrowser {
           ["submit", "button", "reset", "image"].includes(field.type)
         ) return [];
         const toggle = field.type === "checkbox" || field.type === "radio";
-        if (toggle && !(field as HTMLInputElement).checked) return [];
+        const missing = field.validity.valueMissing;
+        if (toggle && !(field as HTMLInputElement).checked && !missing) return [];
+        const labelCopy = field.labels?.[0]?.cloneNode(true) as HTMLElement | undefined;
+        labelCopy?.querySelectorAll("input,select,textarea").forEach((control) => control.remove());
         const label = field.getAttribute("aria-label") ||
-          field.labels?.[0]?.textContent?.replace(/\s+/g, " ").trim() ||
+          labelCopy?.textContent?.replace(/\s+/g, " ").trim() ||
           field.getAttribute("placeholder") || field.name || "Unnamed field";
         const value = field instanceof HTMLSelectElement
           ? [...field.selectedOptions].map((option) => option.label).join(", ")
-          : toggle ? "Selected" : field.value;
+          : toggle ? (missing ? "" : "Selected") : field.value;
         return [{
           label: field.type === "hidden" ? `${label} (hidden)` : label,
           value,
+          missing,
           inputType: field.type,
           autocomplete: field.autocomplete,
           fieldName: `${field.name} ${field.id}`,
         }];
       });
     });
-    return fields.map(({ label, value, inputType, autocomplete, fieldName }) => {
+    return fields.map(({ label, value, missing, inputType, autocomplete, fieldName }) => {
       const secret = isSensitive({ ...EMPTY, name: label, inputType, autocomplete, fieldName });
-      return { label, value: secret && value ? "••••" : value };
+      return { label, value: secret && value ? "••••" : value, missing };
     });
   }
 

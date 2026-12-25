@@ -19,6 +19,8 @@ const client = new SarvamClient(loadApiKey(), (stats) => calls.push(stats));
 const cancel = new AbortController();
 const terminal = createInterface({ input: process.stdin, output: process.stdout });
 terminal.on("SIGINT", () => cancel.abort());
+// Without this, a closed terminal would leave a question waiting forever.
+terminal.on("close", () => cancel.abort());
 const demo = url ? null : await startDemoServer();
 const browser = await AgentBrowser.open(url ?? demo!.url);
 
@@ -34,7 +36,11 @@ try {
       async approve({ site, action, reason, values }) {
         console.log(`\n${action} on ${site}\n${reason}`);
         for (const { label, value } of values) console.log(`  ${label}: ${value || "(empty)"}`);
-        return parseReply(await terminal.question("Go ahead? (yes/no) ", { signal: cancel.signal })) === "yes";
+        for (;;) {
+          const reply = parseReply(await terminal.question("Go ahead? (yes/no) ", { signal: cancel.signal }));
+          if (reply !== "unclear") return reply === "yes";
+          console.log("Please answer yes or no.");
+        }
       },
       ask: (question) => terminal.question(`\n${question}\n> `, { signal: cancel.signal }),
       onStep: ({ text, ok }) => console.log(`${ok ? "✓" : "✗"} ${text}`),

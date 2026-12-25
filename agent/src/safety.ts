@@ -74,13 +74,13 @@ export function isAllowedUrl(url: string, allowedHosts: ReadonlySet<string>): bo
 }
 
 const YES = new Set([
-  "yes", "yes please", "ok", "okay", "haan", "han", "haan ji", "ji haan", "theek hai",
+  "y", "yes", "yes please", "ok", "okay", "haan", "han", "haan ji", "ji haan", "theek hai",
   "हाँ", "हां", "हा", "जी हाँ", "जी हां", "हाँ जी", "हां जी", "ठीक है", "हाँ कर दो", "हां कर दो",
   "ஆம்", "ஆமாம்", "சரி", "అవును", "సరే", "ಹೌದು", "ಸರಿ", "അതെ", "ശരി",
   "হ্যাঁ", "হ্যা", "ঠিক আছে", "होय", "हो", "હા", "ਹਾਂ", "ਹਾਂ ਜੀ", "ହଁ",
 ]);
 const NO = new Set([
-  "no", "nahi", "nahin", "stop", "cancel", "नहीं", "नही", "मत करो", "रुको", "रुकिए",
+  "n", "no", "nahi", "nahin", "stop", "cancel", "नहीं", "नही", "मत करो", "रुको", "रुकिए",
   "இல்லை", "வேண்டாம்", "కాదు", "వద్దు", "ಇಲ್ಲ", "ಬೇಡ", "അല്ല", "വേണ്ട",
   "না", "नाही", "नको", "ના", "ਨਹੀਂ", "ନା",
 ]);

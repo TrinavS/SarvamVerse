@@ -19,7 +19,7 @@ export type Planner = (request: PlanRequest, signal: AbortSignal) => Promise<Act
 // Keep this text fixed and first in every request so cached input pricing can apply.
 const SYSTEM = `You operate a web browser for a user. Reply with JSON holding 1 to 5 actions to run in order.
 
-Each action has type, id and value. Use null when a part is not needed.
+Each action has type, id and value. Leave out id or value when it is not needed. Write compact JSON.
 - navigate: value = URL
 - click: id = element number
 - fill: id, value = text

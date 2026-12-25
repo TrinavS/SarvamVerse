@@ -1,7 +1,7 @@
 import { InvalidPlanError, type Action } from "./actions.ts";
-import type { AgentBrowser, FormValue, PageElement } from "./browser.ts";
+import type { AgentBrowser, FormValue, PageElement, Snapshot } from "./browser.ts";
 import type { Planner } from "./planner.ts";
-import { resolveValue, UnknownKeyError, type Profile } from "./profile.ts";
+import { resolveValue, revealValues, toDateInput, UnknownKeyError, type Profile } from "./profile.ts";
 import { assess } from "./safety.ts";
 
 export interface Approval {
@@ -55,7 +55,7 @@ export async function runTask(options: TaskOptions): Promise<TaskResult> {
     user.onStep({ text, ok });
   };
   const ask = async (question: string): Promise<boolean> => {
-    const answer = (await abortable(user.ask(question), signal))?.trim();
+    const answer = (await abortable(user.ask(revealValues(question, profile)), signal))?.trim();
     if (!answer) return false;
     record(`Asked "${question}" and the user said: ${answer}`);
     return true;
@@ -82,9 +82,10 @@ export async function runTask(options: TaskOptions): Promise<TaskResult> {
       }
       const planned = await browser.fingerprint();
 
-      for (const action of plan) {
+      for (const proposed of plan) {
+        const action = matchElement(proposed, snapshot);
         signal.throwIfAborted();
-        if (action.type === "done") return finish("completed", action.value!);
+        if (action.type === "done") return finish("completed", revealValues(action.value!, profile));
         if (action.type === "ask_user") {
           if (!(await ask(action.value!))) return finish("failed", "A question went unanswered");
           break;
@@ -112,6 +113,7 @@ export async function runTask(options: TaskOptions): Promise<TaskResult> {
           resolved = action.type === "fill" || action.type === "select"
             ? { ...action, value: resolveValue(action.value!, profile) }
             : action;
+          if (element?.inputType === "date") resolved.value = toDateInput(resolved.value!);
         } catch (error) {
           if (!(error instanceof UnknownKeyError)) throw error;
           record(`${label}: ${error.message}`, false);
@@ -120,6 +122,12 @@ export async function runTask(options: TaskOptions): Promise<TaskResult> {
 
         if (verdict.decision === "approve") {
           const values = await browser.formValues(action.id!);
+          // Don't rely on the model to notice gaps, and don't ask the user to approve them.
+          const missing = [...new Set(values.filter((field) => field.missing).map((field) => field.label))];
+          if (element?.submits && missing.length) {
+            record(`${label}: required fields are still empty: ${missing.join(", ")}`, false);
+            break;
+          }
           const approved = await abortable(user.approve({
             site: new URL(browser.page.url()).host, action: label, reason: verdict.reason, values,
           }), signal);
@@ -151,6 +159,12 @@ export async function runTask(options: TaskOptions): Promise<TaskResult> {
     if (signal.aborted) return finish("cancelled", "Stopped by the user");
     return finish("failed", error instanceof Error ? error.message : String(error));
   }
+}
+
+/** The model sometimes says "fill" for a dropdown. The meaning is clear, so correct it here. */
+function matchElement(action: Action, snapshot: Snapshot): Action {
+  const element = action.id === null ? undefined : snapshot.elements[action.id - 1];
+  return action.type === "fill" && element?.options.length ? { ...action, type: "select" } : action;
 }
 
 /** Uses the unresolved value, so saved details never reach the step history. */

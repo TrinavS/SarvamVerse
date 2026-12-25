@@ -26,7 +26,9 @@ export const PLAN_SCHEMA = {
       items: {
         type: "object",
         additionalProperties: false,
-        required: ["type", "id", "value"],
+        // Only type is required. The model tends to leave out unused parts, and when the schema
+        // forbids that, constrained decoding can print whitespace until the token limit.
+        required: ["type"],
         properties: {
           type: { type: "string", enum: ACTION_TYPES },
           id: { type: ["integer", "null"] },

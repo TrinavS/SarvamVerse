@@ -31,9 +31,14 @@ input:not([type="checkbox"]) { padding: .6rem .75rem; border: 1px solid #8b95a9;
 .settings label { display: grid; gap: .25rem; }
 .settings .switch { display: flex; gap: .6rem; align-items: center; }
 .switch input { width: 1.2rem; height: 1.2rem; }
-.sites { display: flex; gap: .4rem; }
+.sites { display: flex; flex-wrap: wrap; gap: .4rem; }
 .sites button { padding: .35rem .8rem; }
 .receipt { justify-self: start; border-color: var(--blue); color: var(--blue); font-weight: 600; }
+video { width: 100%; border-radius: 8px; background: #000; }
+.make-video { justify-self: start; }
+.line { display: grid; gap: .3rem; color: var(--muted); font-size: .9rem; }
+.line textarea { font: inherit; font-size: 1.05rem; color: var(--ink); padding: .6rem .75rem; border: 1px solid #8b95a9; border-radius: 6px; background: var(--paper); resize: vertical; field-sizing: content; }
+.status.unsupported h1 { color: #8a5a00; }
 .view { width: 100%; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); }
 details { color: var(--muted); font-size: .9rem; overflow-wrap: anywhere; }
 summary { cursor: pointer; }

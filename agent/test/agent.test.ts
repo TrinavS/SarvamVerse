@@ -58,7 +58,7 @@ async function run(path: string, planner: Planner, over: Partial<UserLink> = {},
   };
   try {
     const result = await runTask({
-      instruction: "Fill this form for my mother", language: "hi-IN", browser, planner, profile, user, signal,
+      instruction: "Fill this form for my mother", language: "hi-IN", surface: browser, planner, profile, user, signal,
     });
     return { result, approvals, text: await browser.page.evaluate(() => document.body.innerText), url: browser.page.url() };
   } finally {
@@ -107,6 +107,33 @@ test("an incomplete form is finished before the user is asked", async () => {
   assert.deepEqual(approvals[0]!.values.map((v) => v.label), [
     "Full name", "Date of birth", "Gender", "Mobile number", "Address", "District", "PIN code",
   ]);
+});
+
+test("an invented value is refused when a detail is saved, but the user's own choice still works", async () => {
+  const invented = (s: Snapshot) => [act("select", find(s, "District"), "Pune")];
+  const fixed = await run("/", script(fillFirst, invented, fillRest, done));
+  assert.match(fixed.result.steps.join(), /Use \{\{mother\.district\}\}/);
+  assert.equal(fixed.approvals[0]!.values[5]!.value, "Bengaluru Urban");
+  const insisted = await run("/", script(fillFirst, invented, invented, (s) => fillRest(s).slice(1), done));
+  assert.equal(insisted.approvals[0]!.values[5]!.value, "Pune");
+});
+
+test("an impossible request ends before the page is read or a video is made", async () => {
+  const browser = await AgentBrowser.open(server.url, { headless: true });
+  const user: UserLink = { approve: async () => assert.fail("nothing to approve"), ask: async () => null, onStep: () => {} };
+  const base = { instruction: "x", language: "en-IN", surface: browser, profile, user, makeVideo: async () => assert.fail("no video") };
+  try {
+    const refused = await runTask({
+      ...base, planner: script(), checkRequest: async () => ({ kind: "cannot", reason: "I can't make phone calls." }),
+    });
+    assert.deepEqual([refused.status, refused.summary], ["unsupported", "I can't make phone calls."]);
+    const unwanted = await runTask({
+      ...base, planner: script(() => [act("video")], done), checkRequest: async () => ({ kind: "task", reason: "" }),
+    });
+    assert.match(unwanted.steps.join(), /did not ask for a video/);
+  } finally {
+    await browser.close();
+  }
 });
 
 test("a rejected approval does not submit", async () => {
@@ -260,7 +287,7 @@ test("values changed after approval are not submitted", async () => {
   const browser = await AgentBrowser.open(`${server.url}/swap`, { headless: true });
   try {
     const result = await runTask({
-      instruction: "Send it", language: "en-IN", browser, profile,
+      instruction: "Send it", language: "en-IN", surface: browser, profile,
       planner: script((s) => [act("click", find(s, "Submit"))], done),
       user: {
         approve: async () => { await browser.page.locator("#a").fill("9999"); return true; },

@@ -1,17 +1,23 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { readFile } from "node:fs/promises";
-import { createServer, type IncomingMessage } from "node:http";
+import { createReadStream } from "node:fs";
+import { readFile, stat } from "node:fs/promises";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { extname } from "node:path";
 import { WebSocketServer, type WebSocket } from "ws";
-import { runTask, type Approval, type UserLink } from "./agent.ts";
+import { abortable as untilStopped, runTask, type Approval, type UserLink } from "./agent.ts";
 import { AgentBrowser } from "./browser.ts";
+import { GnomeDesktop, type Desktop } from "./desktop.ts";
+import { createPlaces, WIKIPEDIA } from "./places.ts";
+import type { Places } from "./surface.ts";
 import { languageOf, phrase, phraseLanguage, type PhraseKey } from "./phrases.ts";
 import { sarvamPlanner } from "./planner.ts";
+import { sarvamRequestCheck } from "./request.ts";
 import type { Profile } from "./profile.ts";
 import { VERSION, type FromUi, type Stats, type ToUi } from "./protocol.ts";
 import { openReceipt, type Receipt } from "./receipt.ts";
 import { SarvamClient, type CallStats } from "./sarvam.ts";
+import { makeVideo } from "./video.ts";
 import { VoiceLink } from "./voice.ts";
 
 const UI_DIR = new URL("../dist/ui/", import.meta.url);
@@ -20,7 +26,7 @@ const TYPES: Record<string, string> = {
 };
 const HEADERS = {
   "Content-Security-Policy":
-    "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; media-src data:; " +
+    "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; media-src 'self' data:; " +
     "base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
   "X-Content-Type-Options": "nosniff",
 };
@@ -35,6 +41,9 @@ export interface ServerOptions {
   /** Overrides the user's "show window" setting. */
   headless?: boolean;
   fetchFn?: typeof fetch;
+  desktop?: Desktop;
+  notesFolder?: string;
+  videoFolder?: string;
   saveReceipt?: (receipt: Receipt) => Promise<string>;
 }
 
@@ -45,6 +54,10 @@ export async function startServer(options: ServerOptions) {
   const http = createServer(async (request, response) => {
     // Checking Host stops other websites reaching this server through a DNS trick.
     const path = new URL(request.url ?? "/", "http://localhost").pathname;
+    if (path === "/video") {
+      const video = request.headers.host === host && hasToken(request, token) ? session?.video : null;
+      if (video) return sendVideo(request, response, video);
+    }
     const file = path === "/" ? "index.html" : path.slice(1);
     const known = request.headers.host === host && /^(index\.html|assets\/[\w-]+(\.[\w-]+)*)$/.test(file);
     const body = known ? await readFile(new URL(file, UI_DIR)).catch(() => null) : null;
@@ -98,11 +111,30 @@ export async function startServer(options: ServerOptions) {
   };
 }
 
-function isTrusted(request: IncomingMessage, host: string, token: string): boolean {
+function hasToken(request: IncomingMessage, token: string): boolean {
   const given = Buffer.from(new URL(request.url ?? "/", "http://localhost").searchParams.get("token") ?? "");
   const expected = Buffer.from(token);
-  return request.headers.host === host && request.headers.origin === `http://${host}` &&
-    given.length === expected.length && timingSafeEqual(given, expected);
+  return given.length === expected.length && timingSafeEqual(given, expected);
+}
+
+function isTrusted(request: IncomingMessage, host: string, token: string): boolean {
+  return request.headers.host === host && request.headers.origin === `http://${host}` && hasToken(request, token);
+}
+
+/** Supports ranges, which browsers need for skipping through a video. */
+async function sendVideo(request: IncomingMessage, response: ServerResponse, file: string) {
+  const size = (await stat(file).catch(() => null))?.size;
+  if (!size) return void response.writeHead(404).end();
+  const range = /^bytes=(\d+)-(\d*)$/.exec(request.headers.range ?? "");
+  const start = range ? Number(range[1]) : 0;
+  const end = range?.[2] ? Math.min(Number(range[2]), size - 1) : size - 1;
+  if (start > end) return void response.writeHead(416, { "Content-Range": `bytes */${size}` }).end();
+  response.writeHead(range ? 206 : 200, {
+    ...HEADERS, "Content-Type": file.endsWith(".webm") ? "video/webm" : "video/mp4", "Cache-Control": "no-store",
+    "Accept-Ranges": "bytes", "Content-Length": end - start + 1,
+    ...(range ? { "Content-Range": `bytes ${start}-${end}/${size}` } : {}),
+  });
+  createReadStream(file, { start, end }).on("error", () => response.destroy()).pipe(response);
 }
 
 class Session {
@@ -114,6 +146,11 @@ class Session {
   private task: { cancel: AbortController; link: VoiceLink; language: string } | null = null;
   private running: Promise<void> = Promise.resolve();
   private browser: AgentBrowser | null = null;
+  /** False while a desktop app is in use. */
+  private onWebsite = false;
+  private readonly desktop: Desktop;
+  /** The video made by the latest task, the only one the page can load. */
+  video: string | null = null;
   private speech = new AbortController();
   private receipt: Receipt | null = null;
   private looking: Promise<void> | null = null;
@@ -123,6 +160,7 @@ class Session {
   constructor(ws: WebSocket, options: ServerOptions) {
     this.ws = ws;
     this.options = options;
+    this.desktop = options.desktop ?? new GnomeDesktop();
     this.settings = { readBack: false, showWindow: false, site: options.site, language: "hi-IN" };
     this.client = new SarvamClient(options.apiKey, (call) => this.count(call), options.fetchFn);
     ws.on("message", (raw) => {
@@ -142,6 +180,7 @@ class Session {
     await this.running;
     await this.browser?.close().catch(() => {});
     this.browser = null;
+    this.desktop.close();
   }
 
   private async receive(message: FromUi) {
@@ -150,6 +189,13 @@ class Session {
         this.settings = {
           readBack: message.readBack, showWindow: message.showWindow, language: message.language, site: message.site.trim() || this.options.site,
         };
+        return;
+      case "script":
+        if (message.yes !== null) this.speech.abort();
+        this.task?.link.editScript(message.id, message.sentences, message.yes);
+        return;
+      case "show-video":
+        if (this.video) await this.desktop.launch("nautilus", ["--select", this.video]);
         return;
       case "receipt": {
         if (!this.receipt) return;
@@ -210,6 +256,7 @@ class Session {
     this.task = { cancel, link, language };
     this.stats = emptyStats();
     this.receipt = null;
+    this.video = null;
     let approved: Approval | null = null;
     const user: UserLink = {
       approve: async (request) => {
@@ -224,30 +271,77 @@ class Session {
     try {
       this.send({ type: "started", site: this.settings.site });
       say("start");
-      await this.browser?.close().catch(() => {});
-      this.browser = await AgentBrowser.open(siteUrl(this.settings.site), {
-        headless: this.options.headless ?? !this.settings.showWindow,
-      });
-      this.look();
+      const places = this.places(language);
+      const place = this.startPlace();
+      const surface = await places.open(place);
+      if (!surface) throw new Error(phrase(language, "failed"));
+      if (cancel.signal.aborted) throw new Error("Stopped by the user");
       const result = await runTask({
-        instruction, language, browser: this.browser, planner: sarvamPlanner(this.client),
+        instruction, language, surface, places, place, planner: sarvamPlanner(this.client),
+        checkRequest: sarvamRequestCheck(this.client),
         profile: this.options.profile, user, signal: cancel.signal,
+        makeVideo: async () => {
+          this.video = await makeVideo({
+            client: this.client, browser: this.browser!, instruction, language, profile: this.options.profile,
+            signal: cancel.signal, folder: this.options.videoFolder,
+            onStage: (stage) => { this.send({ type: "stage", stage }); this.look(); },
+            approve: (request) => untilStopped(link.approve(request), cancel.signal),
+            review: (lines) => untilStopped(link.review(lines), cancel.signal),
+          });
+          return this.video;
+        },
       });
       const done = approved as Approval | null;
       if (result.status === "completed" && done) {
         this.receipt = { site: done.site, summary: result.summary, values: done.values, time: new Date() };
       }
       this.look();
-      this.send({ type: "result", status: result.status, summary: result.summary, receipt: !!this.receipt });
+      this.send({ type: "result", status: result.status, summary: result.summary, receipt: !!this.receipt,
+        video: this.video });
       if (result.status === "completed") link.speakSafely(result.summary, "done");
       else say(result.status);
     } catch (error) {
       const summary = error instanceof Error ? error.message.split("\n")[0]! : String(error);
-      this.send({ type: "result", status: "failed", summary, receipt: false });
+      this.send({ type: "result", status: "failed", summary, receipt: false, video: null });
       say("failed");
     } finally {
       this.task = null;
     }
+  }
+
+  private places(language: string): Places {
+    const { site: demoSite, notesFolder } = this.options;
+    const site = this.settings.site;
+    const listed = site.startsWith("app:") || [demoSite, WIKIPEDIA].includes(site);
+    const places = createPlaces({
+      desktop: this.desktop, demoSite, notesFolder,
+      ownSite: listed ? null : siteUrl(site, language),
+      openSite: async (url) => {
+        await this.browser?.close().catch(() => {});
+        return (this.browser = await AgentBrowser.open(url, {
+          headless: this.options.headless ?? !this.settings.showWindow,
+        }));
+      },
+    });
+    return {
+      names: places.names,
+      open: async (name) => {
+        const surface = await places.open(name);
+        if (surface) {
+          this.onWebsite = surface === this.browser;
+          if (this.onWebsite) this.look();
+          else this.send({ type: "view-closed" });
+        }
+        return surface;
+      },
+    };
+  }
+
+  /** What is selected on the page: an app such as "app:Calculator", or a website. */
+  private startPlace(): string {
+    const { site } = this.settings;
+    if (site.startsWith("app:")) return site.slice(4);
+    return site === this.options.site ? "Demo form" : site === WIKIPEDIA ? "Wikipedia" : "Chosen website";
   }
 
   /** Sends a fresh picture, taking one at a time and always ending with the latest state. */
@@ -256,8 +350,9 @@ class Session {
     this.looking ??= (async () => {
       while (this.lookAgain) {
         this.lookAgain = false;
-        const image = await this.browser?.picture();
-        if (image) this.send({ type: "view", image });
+        const image = this.onWebsite ? await this.browser?.picture() : null;
+        // The agent may have moved to an app while the picture was taken.
+        if (image && this.onWebsite) this.send({ type: "view", image });
       }
       this.looking = null;
     })();
@@ -297,9 +392,14 @@ function emptyStats(): Stats {
   return { modelCalls: 0, inputTokens: 0, outputTokens: 0, sarvamMs: 0 };
 }
 
-function siteUrl(site: string): string {
-  const url = URL.parse(/^https?:\/\//i.test(site) ? site : `https://${site}`);
-  if (!url || !["http:", "https:"].includes(url.protocol)) throw new Error("That website address isn't valid");
+export function siteUrl(site: string, language: string): string {
+  const scheme = /^([a-z][a-z\d+.-]*):(?!\d)/i.exec(site)?.[1]?.toLowerCase();
+  const url = URL.parse(scheme ? site : `https://${site}`);
+  const web = (!scheme || scheme === "http" || scheme === "https") && !/^[/~.\\]/.test(site);
+  // A real address has a dot in its name, apart from this computer's own test servers.
+  if (!web || !url || !(url.hostname.includes(".") || url.hostname === "localhost")) {
+    throw new Error(phrase(language, "notWeb"));
+  }
   return url.href;
 }
 
@@ -318,7 +418,9 @@ export function parseMessage(raw: string): FromUi | null {
     data.type === "settings" ? typeof data.readBack === "boolean" && typeof data.showWindow === "boolean" && text("site") && text("language")
     : data.type === "audio" ? text("data") && reply
     : data.type === "text" ? text("text") && reply
+    : data.type === "script" ? id(data.id) && (data.yes === null || typeof data.yes === "boolean") &&
+      Array.isArray(data.sentences) && data.sentences.every((line) => typeof line === "string" && line.length <= 1000)
     : data.type === "approve" ? id(data.id) && typeof data.yes === "boolean"
-    : data.type === "cancel" || data.type === "receipt";
+    : data.type === "cancel" || data.type === "receipt" || data.type === "show-video";
   return valid ? (data as unknown as FromUi) : null;
 }

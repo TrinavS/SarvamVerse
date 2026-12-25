@@ -5,6 +5,7 @@ import { AgentBrowser } from "./browser.ts";
 import { loadApiKey, loadProfile } from "./config.ts";
 import { startDemoServer } from "./demo-server.ts";
 import { sarvamPlanner } from "./planner.ts";
+import { sarvamRequestCheck } from "./request.ts";
 import { parseReply } from "./safety.ts";
 import { SarvamClient, type CallStats } from "./sarvam.ts";
 
@@ -28,7 +29,8 @@ try {
   const result = await runTask({
     instruction,
     language: "en-IN",
-    browser,
+    surface: browser,
+    checkRequest: sarvamRequestCheck(client),
     planner: sarvamPlanner(client),
     profile: loadProfile(),
     signal: cancel.signal,

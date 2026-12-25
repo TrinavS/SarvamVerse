@@ -1,5 +1,6 @@
 import { chromium, type Browser, type BrowserContext, type ElementHandle, type Page } from "playwright";
 import type { Action } from "./actions.ts";
+import type { Surface } from "./surface.ts";
 import { isAllowedUrl, isSensitive } from "./safety.ts";
 
 export interface PageElement {
@@ -20,6 +21,8 @@ export interface PageElement {
   searches: boolean;
   href: string;
   options: string[];
+  /** Set only by our own desktop code for controls known to be harmless, never for websites. */
+  trusted?: boolean;
 }
 
 export interface Snapshot {
@@ -39,16 +42,20 @@ export interface FormValue {
 export interface Outcome {
   ok: boolean;
   detail: string;
+  /** This step normally completes a task, such as saving a note. */
+  final?: boolean;
 }
 
 type Handle = ElementHandle<HTMLElement>;
 
 const ACTION_TIMEOUT_MS = 5_000;
 const MAX_ELEMENTS = 80;
+/** Article pages have hundreds of links, and every one costs tokens. */
+const MAX_LINKS = 45;
 const TEXT_LIMIT = 1_500;
 const FULL_TEXT_LIMIT = 6_000;
 
-export class AgentBrowser {
+export class AgentBrowser implements Surface {
   private handles: Handle[] = [];
   private notices: string[] = [];
   /** True only while an action the user approved is running. */
@@ -77,6 +84,10 @@ export class AgentBrowser {
       await browser.close();
       throw error;
     }
+  }
+
+  get location(): string {
+    return new URL(this.page.url()).host;
   }
 
   close(): Promise<void> {
@@ -138,7 +149,7 @@ export class AgentBrowser {
     for (const frame of this.page.frames()) {
       if (elements.length >= MAX_ELEMENTS) break;
       try {
-        const list = await frame.evaluateHandle(collectElements, MAX_ELEMENTS - elements.length);
+        const list = await frame.evaluateHandle(collectElements, { limit: MAX_ELEMENTS - elements.length, links: MAX_LINKS });
         const info = await list.evaluate((items) => items.map((item) => item.info));
         const nodes = await list.evaluateHandle((items) => items.map((item) => item.node));
         const properties = await nodes.getProperties();
@@ -182,7 +193,7 @@ export class AgentBrowser {
     const parts = [this.page.url()];
     for (const frame of this.page.frames()) {
       const items = await frame
-        .evaluate(collectElements, MAX_ELEMENTS)
+        .evaluate(collectElements, { limit: MAX_ELEMENTS, links: MAX_LINKS })
         .then((list) => list.map(({ info }) => `${info.role}:${info.name}:${info.disabled}`))
         .catch(() => ["unreadable"]);
       parts.push(...items);
@@ -335,7 +346,7 @@ export class AgentBrowser {
   }
 }
 
-const EMPTY: PageElement = {
+export const EMPTY: PageElement = {
   role: "textbox", name: "", fieldName: "", inputType: "", autocomplete: "", required: false,
   disabled: false, filled: false, checked: false, group: "", submits: false, searches: false, href: "", options: [],
 };
@@ -345,12 +356,13 @@ function plain(text: string): string {
 }
 
 /** Runs inside the page, so it can't use anything defined outside itself. */
-function collectElements(limit: number): { node: HTMLElement; info: PageElement }[] {
+function collectElements({ limit, links }: { limit: number; links: number }): { node: HTMLElement; info: PageElement }[] {
   const SELECTOR =
     "a[href],button,input,select,textarea,summary,[contenteditable=''],[contenteditable='true']," +
     "[role=button],[role=link],[role=checkbox],[role=radio],[role=tab],[role=combobox],[role=menuitem],[role=option]";
   const clean = (text: string | null | undefined) => (text ?? "").replace(/\s+/g, " ").trim().slice(0, 80);
   const found: { node: HTMLElement; info: PageElement }[] = [];
+  let linkCount = 0;
 
   const nameOf = (el: HTMLElement): string => {
     const root = el.getRootNode() as Document | ShadowRoot;
@@ -393,6 +405,7 @@ function collectElements(limit: number): { node: HTMLElement; info: PageElement 
     for (const el of root.querySelectorAll<HTMLElement>("*")) {
       if (found.length >= limit) return;
       if (el.matches(SELECTOR) && el.checkVisibility({ visibilityProperty: true, opacityProperty: true })) {
+        if (el.matches("a[href]") && ++linkCount > links) continue;
         const field = el as HTMLInputElement;
         const isSelect = el instanceof HTMLSelectElement;
         const toggle = el instanceof HTMLInputElement && ["checkbox", "radio"].includes(el.type);

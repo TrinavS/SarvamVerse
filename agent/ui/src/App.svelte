@@ -23,17 +23,20 @@
   let notice = $state("");
   let steps = $state<Of<"step">[]>([]);
   let approval = $state<Of<"approval"> | null>(null);
+  let script = $state<Of<"script"> | null>(null);
+  let stage = $state<Of<"stage">["stage"] | null>(null);
   let question = $state<Of<"question"> | null>(null);
   let stats = $state<Of<"stats"> | null>(null);
   let result = $state<Of<"result"> | null>(null);
 
   const t = $derived(TEXT[language]!);
-  const replyTo = $derived(approval?.id ?? question?.id ?? null);
+  const replyTo = $derived(approval?.id ?? script?.id ?? question?.id ?? null);
+  let typeBox: HTMLInputElement;
   const player = new Audio();
   let stopRecording = () => {};
 
   const socket = new WebSocket(`ws://${location.host}/?token=${location.hash.slice(1)}`);
-  socket.onclose = () => { connected = false; running = waiting = false; approval = question = null; };
+  socket.onclose = () => { connected = false; running = waiting = false; approval = script = question = stage = null; };
   socket.onmessage = (event) => receive(JSON.parse(event.data));
 
   const send = (message: FromUi) => {
@@ -45,16 +48,19 @@
     switch (message.type) {
       case "ready": site = demoSite = message.site; saveSettings(); break;
       case "transcript": heard = message.text; waiting = false; notice = ""; break;
-      case "started": running = true; steps = []; view = savedFile = ""; result = stats = null; break;
+      case "started": running = true; steps = []; view = savedFile = ""; result = stats = stage = null; break;
       case "step": steps.push(message); break;
       case "view": view = message.image; break;
+      case "view-closed": view = ""; break;
       case "receipt-saved": savedFile = message.file; break;
       case "approval": approval = message; break;
       case "question": question = message; break;
-      case "answered": approval = question = null; notice = ""; break;
+      case "script": script = message; break;
+      case "stage": stage = message.stage; break;
+      case "answered": approval = script = question = null; notice = ""; break;
       case "notice": notice = message.text; waiting = false; break;
       case "stats": stats = message; break;
-      case "result": result = message; running = false; approval = question = null; break;
+      case "result": result = message; running = false; approval = script = question = stage = null; break;
       case "speech":
         // Never talk over the user.
         if (!opening && !recording) {
@@ -102,6 +108,7 @@
 
   function pickSite(url: string) {
     site = url;
+    heard = "";
     saveSettings();
   }
 
@@ -120,6 +127,12 @@
     player.pause();
     waiting = false;
     send({ type: "cancel" });
+  }
+
+  function sendScript(yes: boolean | null) {
+    if (!script) return;
+    if (yes !== null) player.pause();
+    send({ type: "script", id: script.id, sentences: script.lines.map((line) => line.say), yes });
   }
 
   function decide(yes: boolean) {
@@ -143,28 +156,35 @@
 
 <main>
   <section class="talk">
-    <button type="button" class="mic" class:recording disabled={!connected || waiting}
+    <button type="button" class={["mic", { recording }]} disabled={!connected || waiting}
       onpointerdown={(event) => { if (event.button === 0) press(); }}
       onkeydown={(event) => talkKey(event, true)} onkeyup={(event) => talkKey(event, false)}>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a4 4 0 0 0 4-4V6a4 4 0 1 0-8 0v5a4 4 0 0 0 4 4Zm7-4a7 7 0 0 1-6 6.9V21h-2v-3.1A7 7 0 0 1 5 11h2a5 5 0 0 0 10 0h2Z" /></svg>
       <span>{recording ? t.listening : opening ? t.opening : waiting ? t.thinking : t.hold}</span>
     </button>
 
-    <p class="heard" aria-live="polite">{heard || (site.includes("wikipedia.org") ? t.wikiExample : t.example)}</p>
+    <p class="heard" aria-live="polite">{heard || (site.startsWith("app:") ? t.appExample[site.slice(4)] : site.includes("wikipedia.org") ? t.wikiExample : t.example)}</p>
     <p class="notice" role="status">{connected ? notice : t.offline}</p>
 
     <form onsubmit={submitText}>
-      <input bind:value={typed} aria-label={t.type} placeholder={t.type} disabled={!connected} />
+      <input bind:this={typeBox} bind:value={typed} aria-label={t.type} placeholder={t.type} disabled={!connected} />
       <button disabled={!connected || !typed.trim()}>{t.send}</button>
     </form>
+
+    <button type="button" class="make-video" disabled={!connected || running || site.startsWith("app:")}
+      onclick={() => { typed = t.videoRequest; typeBox.focus(); }}>{t.makeVideo}</button>
 
     <div class="settings">
       <div class="sites">
         <button type="button" disabled={running} aria-pressed={site === demoSite} onclick={() => pickSite(demoSite)}>{t.form}</button>
         <button type="button" disabled={running} aria-pressed={site.includes("wikipedia.org")}
           onclick={() => pickSite("https://en.wikipedia.org/wiki/Main_Page")}>{t.wiki}</button>
+        {#each [["Calculator", t.calculator], ["Notes", t.notes], ["Clocks", t.clocks]] as [name, label]}
+          <button type="button" disabled={running} aria-pressed={site === `app:${name}`} onclick={() => pickSite(`app:${name}`)}>{label}</button>
+        {/each}
       </div>
-      <label>{t.site}<input bind:value={site} onchange={saveSettings} disabled={running} spellcheck="false" /></label>
+      <label>{t.site}<input value={site.startsWith("app:") ? "" : site} disabled={running} spellcheck="false" placeholder="example.com"
+        onchange={(event) => pickSite(event.currentTarget.value.trim() || demoSite)} /></label>
       <label class="switch"><input type="checkbox" bind:checked={readBack} onchange={saveSettings} />{t.readBack}</label>
       <p>{t.readBackNote}</p>
       <label class="switch"><input type="checkbox" bind:checked={showWindow} onchange={saveSettings} disabled={running} />{t.showWindow}</label>
@@ -175,9 +195,16 @@
   <section class="activity">
     {#if running}
       <div class="status"><h1>{t.working}</h1><button type="button" class="stop" onclick={cancel}>{t.stop}</button></div>
+      {#if stage && !script && !approval}<p class="summary" role="status">{t.stages[stage]}…</p>{/if}
     {:else if result}
       <div class="status {result.status}"><h1>{t[result.status]}</h1></div>
       <p class="summary">{result.summary}</p>
+      {#if result.video}
+        <!-- svelte-ignore a11y_media_has_caption: the captions are part of the picture -->
+        <video controls src="/video?token={location.hash.slice(1)}&file={encodeURIComponent(result.video)}"></video>
+        <p class="reason">{result.video}</p>
+        <button type="button" class="receipt" onclick={() => send({ type: "show-video" })}>{t.showFolder}</button>
+      {/if}
       {#if savedFile}
         <p class="reason">{t.saved} {savedFile}</p>
       {:else if result.receipt}
@@ -198,15 +225,27 @@
           <button type="button" onclick={() => decide(false)}>{t.no}</button>
         </div>
       </div>
+    {:else if script}
+      <div class="card">
+        <h2>{t.scriptTitle}</h2>
+        <p class="reason">{t.scriptNote}</p>
+        {#each script.lines as line}
+          <label class="line">{line.screen}<textarea rows="2" maxlength="600" bind:value={line.say} oninput={() => sendScript(null)}></textarea></label>
+        {/each}
+        <div class="choices">
+          <button type="button" class="yes" onclick={() => sendScript(true)}>{t.yes}</button>
+          <button type="button" onclick={() => sendScript(false)}>{t.no}</button>
+        </div>
+      </div>
     {:else if question}
       <div class="card"><h2>{question.text}</h2></div>
     {/if}
 
-    {#if view}<img class="view" src="data:image/jpeg;base64,{view}" alt={t.view} />{/if}
+    {#if view && !result?.video}<img class="view" src="data:image/jpeg;base64,{view}" alt={t.view} />{/if}
 
     {#if steps.length}
       <h2 class="steps-title">{t.steps}</h2>
-      <ol>{#each steps as step}<li class:bad={!step.ok}>{stepText(step)}</li>{/each}</ol>
+      <ol>{#each steps as step}<li class={{ bad: !step.ok }}>{stepText(step)}</li>{/each}</ol>
       <details><summary>{t.details}</summary><ul>{#each steps as step}<li>{step.text}</li>{/each}</ul></details>
     {/if}
     {#if stats}

@@ -10,7 +10,7 @@
     "start": "vite build ui --logLevel warn && node src/main.ts",
     "check": "node src/check.ts",
     "task": "node src/cli.ts",
-    "test": "node --test --test-reporter=dot 'test/**/*.test.ts'",
+    "test": "vite build ui --logLevel error && node --test --test-reporter=dot 'test/**/*.test.ts'",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

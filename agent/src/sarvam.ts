@@ -46,10 +46,12 @@ export class SarvamClient {
     messages: ChatMessage[],
     format: { name: string; schema: object },
     signal?: AbortSignal,
+    // Plans use about 100 to 200 tokens. This caps the cost and delay of a runaway reply.
+    maxTokens = 1024,
   ): Promise<string> {
     // JSON replies occasionally run on until the limit. A second try nearly always works.
-    const reply = (await this.chatOnce(messages, format, signal)) ??
-      (await this.chatOnce(messages, format, signal));
+    const reply = (await this.chatOnce(messages, format, maxTokens, signal)) ??
+      (await this.chatOnce(messages, format, maxTokens, signal));
     if (reply === null) throw new SarvamError(200, "The reply was cut off twice");
     return reply;
   }
@@ -58,6 +60,7 @@ export class SarvamClient {
   private async chatOnce(
     messages: ChatMessage[],
     format: { name: string; schema: object },
+    maxTokens: number,
     signal?: AbortSignal,
   ): Promise<string | null> {
     const { data, ms } = await this.post<ChatResponse>("/v2/chat/completions", () => ({
@@ -67,8 +70,7 @@ export class SarvamClient {
         messages,
         reasoning_effort: "low",
         temperature: 0.2,
-        // Plans use about 100 to 200 tokens. This caps the cost and delay of a runaway reply.
-        max_tokens: 1024,
+        max_tokens: maxTokens,
         response_format: { type: "json_schema", json_schema: { ...format, strict: true } },
       }),
     }), signal);

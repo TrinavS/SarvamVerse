@@ -2,11 +2,13 @@ import type { Approval, Step, UserLink } from "./agent.ts";
 import { phrase, phraseLanguage } from "./phrases.ts";
 import { redact, type Profile } from "./profile.ts";
 import type { ToUi } from "./protocol.ts";
+import type { ScriptLine } from "./video.ts";
 import { parseReply } from "./safety.ts";
 
 type Pending =
   | { id: number; kind: "approval"; resolve: (approved: boolean) => void }
-  | { id: number; kind: "question"; resolve: (answer: string) => void };
+  | { id: number; kind: "question"; resolve: (answer: string) => void }
+  | { id: number; kind: "script"; sentences: string[]; resolve: (sentences: string[] | null) => void };
 
 export interface VoiceOptions {
   language: string;
@@ -63,6 +65,24 @@ export class VoiceLink implements UserLink {
     });
   }
 
+  /** Shows a video script to check. A spoken yes accepts it with any changes typed so far. */
+  review(lines: ScriptLine[]): Promise<string[] | null> {
+    const { language, say, send } = this.options;
+    const id = nextId++;
+    return new Promise((resolve) => {
+      this.pending = { id, kind: "script", sentences: lines.map((line) => line.say), resolve };
+      send({ type: "script", id, lines });
+      say(`${phrase(language, "scriptReady")} ${phrase(language, "proceed")}`, phraseLanguage(language));
+    });
+  }
+
+  editScript(id: number, sentences: string[], yes: boolean | null): void {
+    const pending = this.pending;
+    if (pending?.id !== id || pending.kind !== "script" || sentences.length !== pending.sentences.length) return;
+    pending.sentences = sentences;
+    if (yes !== null) this.settle(() => pending.resolve(yes ? sentences : null));
+  }
+
   onStep(step: Step): void {
     this.options.send({ type: "step", ...step });
     this.options.look();
@@ -83,7 +103,9 @@ export class VoiceLink implements UserLink {
       this.options.say(again, phraseLanguage(this.options.language));
       return;
     }
-    this.settle(() => pending.resolve(answer === "yes"));
+    const yes = answer === "yes";
+    if (pending.kind === "script") this.settle(() => pending.resolve(yes ? pending.sentences : null));
+    else this.settle(() => pending.resolve(yes));
   }
 
   press(id: number, yes: boolean): void {

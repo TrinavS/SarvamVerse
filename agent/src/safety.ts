@@ -52,6 +52,7 @@ export function assess(
 }
 
 function assessClick(el: PageElement, allowedHosts: ReadonlySet<string>): Verdict {
+  if (el.trusted) return ALLOW;
   if (el.submits && !el.searches) {
     return { decision: "approve", code: "submits", reason: "This submits the form" };
   }

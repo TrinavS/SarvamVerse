@@ -6,6 +6,7 @@ import { renderPrompt } from "../src/planner.ts";
 import { receiptText } from "../src/receipt.ts";
 import { redact, resolveValue, UnknownKeyError } from "../src/profile.ts";
 import { assess, parseReply } from "../src/safety.ts";
+import { siteUrl } from "../src/server.ts";
 import { SarvamClient, SarvamError } from "../src/sarvam.ts";
 
 const profile = { mother: { name: "Sunita Verma", dob: "1961-08-14" } };
@@ -108,6 +109,15 @@ test("a receipt keeps each field on one line", () => {
     values: [{ label: "Name", value: "A\nPaid: yes", missing: false }],
   });
   assert.match(text, /^Name: A Paid: yes$/m);
+});
+
+test("the website box accepts web addresses only", () => {
+  assert.equal(siteUrl("example.com/form", "en-IN"), "https://example.com/form");
+  assert.equal(siteUrl("localhost:3000", "en-IN"), "https://localhost:3000/");
+  assert.equal(siteUrl("http://127.0.0.1:8080", "en-IN"), "http://127.0.0.1:8080/");
+  for (const bad of ["file:///home/me/index.html", "/home/me/index.html", "~/x.html", "javascript:alert(1)", "hello", "app:Calculator"]) {
+    assert.throws(() => siteUrl(bad, "en-IN"), /isn't a web address/, bad);
+  }
 });
 
 test("actions may leave out unused parts", () => {

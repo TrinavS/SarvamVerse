@@ -1,15 +1,16 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { after, before, test } from "node:test";
-import { fileURLToPath } from "node:url";
+import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { chromium, type Browser, type Page } from "playwright";
 import { WebSocket } from "ws";
 import { loadProfile } from "../src/config.ts";
+import type { Desktop } from "../src/desktop.ts";
 import { startDemoServer } from "../src/demo-server.ts";
 import type { Receipt } from "../src/receipt.ts";
 import { parseMessage, startServer } from "../src/server.ts";
 
-const AGENT_DIR = fileURLToPath(new URL("..", import.meta.url));
 const key = (name: string) => `{{mother.${name}}}`;
 // The shape sarvam-105b really returns for the demo form.
 const PLANS = [
@@ -19,11 +20,12 @@ const PLANS = [
 ].map((actions) => JSON.stringify({ actions: actions.map(([type, id, value]) => ({ type, id, value })) }));
 
 /** Answers like Sarvam from saved replies, so these tests cost nothing. */
-function fakeSarvam(transcripts: string[], options: { slowSpeech?: boolean } = {}) {
+function fakeSarvam(transcripts: string[], options: { slowSpeech?: boolean; plans?: string[] } = {}) {
   const spoken: string[] = [];
   const clips: number[] = [];
   const languages: unknown[] = [];
-  const plans = [...PLANS];
+  const plans = [...(options.plans ?? PLANS)];
+  const prompts: string[] = [];
   const fetchFn = (async (url: string, init: RequestInit) => {
     if (url.endsWith("/speech-to-text")) {
       clips.push(((init.body as FormData).get("file") as File).size);
@@ -37,20 +39,23 @@ function fakeSarvam(transcripts: string[], options: { slowSpeech?: boolean } = {
       }
       return Response.json({ audios: ["AAAA"] });
     }
+    if ((init.body as string).includes('"request_check"')) {
+      return Response.json({ choices: [{ finish_reason: "stop", message: { content: '{"kind":"task","reason":""}' } }] });
+    }
+    prompts.push(JSON.parse(init.body as string).messages[1].content);
     const content = plans.shift();
     assert.ok(content, "more model calls than expected");
     return Response.json({
       choices: [{ finish_reason: "stop", message: { content } }], usage: { prompt_tokens: 600, completion_tokens: 100 },
     });
   }) as typeof fetch;
-  return { fetchFn, spoken, clips, languages };
+  return { fetchFn, spoken, clips, languages, prompts };
 }
 
 const receipts: Receipt[] = [];
 let demo: Awaited<ReturnType<typeof startDemoServer>>;
 let chrome: Browser;
 before(async () => {
-  execFileSync("npm", ["run", "build", "--", "--logLevel", "error"], { cwd: AGENT_DIR });
   demo = await startDemoServer();
   chrome = await chromium.launch({
     args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"],
@@ -61,9 +66,12 @@ after(async () => {
   await demo.close();
 });
 
-async function withUi(sarvam: ReturnType<typeof fakeSarvam>, run: (page: Page) => Promise<void>) {
+async function withUi(
+  sarvam: ReturnType<typeof fakeSarvam>, run: (page: Page) => Promise<void>,
+  extra: { desktop?: Desktop; notesFolder?: string } = {},
+) {
   const server = await startServer({
-    apiKey: "test", profile: loadProfile(), site: demo.url, headless: true, fetchFn: sarvam.fetchFn,
+    apiKey: "test", profile: loadProfile(), site: demo.url, headless: true, fetchFn: sarvam.fetchFn, ...extra,
     saveReceipt: async (receipt) => { receipts.push(receipt); return "/tmp/receipt.txt"; },
   });
   const page = await chrome.newPage();
@@ -117,7 +125,7 @@ test("voice to submitted form: unclear speech is not approval, 'haan' is", async
     await page.getByRole("button", { name: "रसीद टेक्स्ट एडिटर में खोलें" }).click();
     await page.getByText("/tmp/receipt.txt").waitFor();
     assert.equal(receipts[0]!.values.length, 7);
-    assert.match(await page.locator(".stats").innerText(), /3 model calls · 2100 tokens/);
+    assert.match(await page.locator(".stats").innerText(), /4 model calls · 2100 tokens/);
   });
   assert.ok(sarvam.clips.length === 3 && sarvam.clips.every((size) => size > 500), "real audio was sent");
   assert.deepEqual(sarvam.languages, ["unknown", "hi-IN", "hi-IN"]);
@@ -136,6 +144,46 @@ test("with read-back off, no saved value is sent to speech", async () => {
   for (const value of Object.values(loadProfile().mother!)) {
     assert.ok(!sarvam.spoken.join().includes(value), `${value} was not spoken`);
   }
+});
+
+test("one sentence reads a website, then writes a note in a desktop app", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "notes-"));
+  const launched: string[][] = [];
+  const desktop: Desktop = {
+    open: async () => {}, read: async () => [], press: async () => {}, close: () => {},
+    launch: async (command, args) => { launched.push([command, ...args]); },
+  };
+  const plan = (...actions: object[]) => JSON.stringify({ actions });
+  const sarvam = fakeSarvam([], { plans: [
+    plan({ type: "open", value: "Notes" }), // Without facts, so they are asked for.
+    plan({ type: "open", value: "Notes", note: "शाहजहाँ ने बनवाया" }),
+    plan({ type: "fill", id: 1, value: "ताजमहल शाहजहाँ ने बनवाया।" }),
+    plan({ type: "done", value: "नोट लिख दिया" }),
+  ] });
+  try {
+    await withUi(sarvam, async (page) => {
+      await page.getByPlaceholder("या यहाँ लिखिए").fill("ताजमहल किसने बनवाया? नोट में लिख दो");
+      await page.keyboard.press("Enter");
+      await page.getByText("नोट लिख दिया").waitFor();
+      assert.equal(await page.locator(".view").count(), 0);
+    }, { desktop, notesFolder: folder });
+    const [file] = await readdir(folder);
+    assert.equal(await readFile(join(folder, file!), "utf8"), "ताजमहल शाहजहाँ ने बनवाया।\n");
+    assert.deepEqual(launched, [["gnome-text-editor", "--new-window", join(folder, file!)]]);
+    assert.match(sarvam.prompts[1]!, /using only facts from the page/);
+    assert.match(sarvam.prompts[2]!, /Facts noted before: शाहजहाँ ने बनवाया[\s\S]*Whole note text/);
+  } finally {
+    await rm(folder, { recursive: true });
+  }
+});
+
+test("a file path in the website box gets a clear message", async () => {
+  await withUi(fakeSarvam([]), async (page) => {
+    await page.getByLabel("वेबसाइट").fill("file:///home/me/index.html");
+    await page.getByPlaceholder("या यहाँ लिखिए").fill("फ़ॉर्म भर दो");
+    await page.keyboard.press("Enter");
+    await page.getByText("यह वेब पता नहीं है").waitFor();
+  });
 });
 
 test("stop works while the agent is speaking and waiting for approval", async () => {

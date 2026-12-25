@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { InvalidPlanError, parsePlan } from "../src/actions.ts";
 import type { PageElement } from "../src/browser.ts";
 import { renderPrompt } from "../src/planner.ts";
+import { receiptText } from "../src/receipt.ts";
 import { redact, resolveValue, UnknownKeyError } from "../src/profile.ts";
 import { assess, parseReply } from "../src/safety.ts";
 import { SarvamClient, SarvamError } from "../src/sarvam.ts";
@@ -11,7 +12,7 @@ const profile = { mother: { name: "Sunita Verma", dob: "1961-08-14" } };
 const hosts = new Set(["example.com"]);
 const element = (over: Partial<PageElement>): PageElement => ({
   role: "button", name: "", fieldName: "", inputType: "", autocomplete: "", required: false,
-  disabled: false, filled: false, checked: false, submits: false, href: "", options: [], ...over,
+  disabled: false, filled: false, checked: false, group: "", submits: false, searches: false, href: "", options: [], ...over,
 });
 const click = (over: Partial<PageElement>) =>
   assess({ type: "click", id: 1, value: null }, element(over), hosts).decision;
@@ -40,6 +41,8 @@ test("risky and unknown clicks need approval", () => {
   assert.equal(click({ role: "link", name: "Delete account", href: "https://example.com/x" }), "approve");
   assert.equal(click({ role: "link", name: "Run", href: "javascript:go()" }), "approve");
   assert.equal(click({ name: "Close" }), "allow");
+  assert.equal(click({ name: "Search", submits: true, searches: true }), "allow");
+  assert.equal(click({ name: "Pay", submits: true, searches: true }), "approve");
   assert.equal(click({ role: "link", name: "Help", href: "https://example.com/help" }), "allow");
   assert.equal(click({ role: "link", name: "Help", href: "https://evil.test/" }), "refuse");
 });
@@ -99,7 +102,16 @@ test("hiding a saved value never singles it out among choices", () => {
   assert.match(prompt, /radio "Female"/);
 });
 
+test("a receipt keeps each field on one line", () => {
+  const text = receiptText({
+    site: "example.com", summary: "Done", time: new Date(0),
+    values: [{ label: "Name", value: "A\nPaid: yes", missing: false }],
+  });
+  assert.match(text, /^Name: A Paid: yes$/m);
+});
+
 test("actions may leave out unused parts", () => {
+  assert.equal(parsePlan('{"actions":[{"type":"fill","id":1,"value":""}]}')[0]!.value, "");
   assert.deepEqual(parsePlan('{"actions":[{"type":"click","id":8},{"type":"read"}]}'), [
     { type: "click", id: 8, value: null }, { type: "read", id: null, value: null },
   ]);

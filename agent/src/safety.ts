@@ -1,9 +1,12 @@
 import type { Action } from "./actions.ts";
 import type { PageElement } from "./browser.ts";
 
+/** Why approval is needed. The UI translates these. */
+export type ApprovalCode = "submits" | "lasting" | "unknown";
+
 export type Verdict =
   | { decision: "allow" }
-  | { decision: "approve"; reason: string }
+  | { decision: "approve"; code: ApprovalCode; reason: string }
   | { decision: "refuse"; reason: string };
 
 const ALLOW: Verdict = { decision: "allow" };
@@ -49,10 +52,13 @@ export function assess(
 }
 
 function assessClick(el: PageElement, allowedHosts: ReadonlySet<string>): Verdict {
-  if (el.submits) return { decision: "approve", reason: "This submits the form" };
-  if (CONSEQUENTIAL.test(el.name)) {
-    return { decision: "approve", reason: "This may have a lasting effect" };
+  if (el.submits && !el.searches) {
+    return { decision: "approve", code: "submits", reason: "This submits the form" };
   }
+  if (CONSEQUENTIAL.test(el.name)) {
+    return { decision: "approve", code: "lasting", reason: "This may have a lasting effect" };
+  }
+  if (el.searches) return ALLOW;
   if (el.role === "link" && /^https?:/.test(el.href)) {
     return isAllowedUrl(el.href, allowedHosts)
       ? ALLOW
@@ -61,7 +67,7 @@ function assessClick(el: PageElement, allowedHosts: ReadonlySet<string>): Verdic
   if (["checkbox", "radio", "tab", "combobox", "textbox"].includes(el.role)) return ALLOW;
   return HARMLESS.test(el.name.trim())
     ? ALLOW
-    : { decision: "approve", reason: "I can't tell what this button does" };
+    : { decision: "approve", code: "unknown", reason: "I can't tell what this button does" };
 }
 
 export function isAllowedUrl(url: string, allowedHosts: ReadonlySet<string>): boolean {

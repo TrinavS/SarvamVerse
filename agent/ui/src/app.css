@@ -15,7 +15,7 @@ h1, h2, p { margin: 0; }
 header { display: flex; flex-wrap: wrap; gap: 1rem; justify-content: space-between; align-items: center; padding: 1rem 2rem; background: var(--paper); border-bottom: 1px solid var(--line); }
 .languages { display: flex; gap: .4rem; }
 .languages button { padding: .3rem .8rem; }
-.languages button[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: #fff; }
+.languages button[aria-pressed="true"], .sites button[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: #fff; }
 
 main { display: grid; grid-template-columns: minmax(18rem, 25rem) minmax(0, 1fr); gap: 3rem; max-width: 72rem; margin: auto; padding: 2.5rem 2rem; }
 .talk { display: grid; gap: 1.1rem; align-content: start; }
@@ -31,6 +31,12 @@ input:not([type="checkbox"]) { padding: .6rem .75rem; border: 1px solid #8b95a9;
 .settings label { display: grid; gap: .25rem; }
 .settings .switch { display: flex; gap: .6rem; align-items: center; }
 .switch input { width: 1.2rem; height: 1.2rem; }
+.sites { display: flex; gap: .4rem; }
+.sites button { padding: .35rem .8rem; }
+.receipt { justify-self: start; border-color: var(--blue); color: var(--blue); font-weight: 600; }
+.view { width: 100%; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); }
+details { color: var(--muted); font-size: .9rem; overflow-wrap: anywhere; }
+summary { cursor: pointer; }
 .settings p, .reason, .site, .stats { color: var(--muted); font-size: .9rem; }
 
 .activity { display: grid; gap: 1.2rem; align-content: start; }

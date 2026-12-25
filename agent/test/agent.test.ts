@@ -19,10 +19,17 @@ const SWAP = `<title>Swap</title><form onsubmit="event.preventDefault();document
 const PARTS = `<title>Parts</title><div id=host></div><iframe srcdoc="<label>Inside frame <input></label>"></iframe>
 <script>host.attachShadow({mode:'open'}).innerHTML='<label>Inside shadow <input></label>'</script>`;
 
+const SEARCH = `<title>Find</title><nav>Menu text</nav><main>Welcome</main>
+<form role=search action=/found><input type=search name=q aria-label=Query><button>Search</button></form>
+<form action=/found><input name=a aria-label=First><input name=b aria-label=Second><button>Go</button></form>`;
+
+const CHOICES = `<title>Choices</title><form><fieldset><legend>Size</legend><label><input type=radio name=z checked> Big</label><label><input type=radio name=z> Tiny</label><label><input type=radio name=z> Huge</label></fieldset></form><label>Email <input type=email></label>
+<label><input type=radio name=s> Medium</label><label><input type=checkbox checked> Cheese</label>`;
+
 let server: Awaited<ReturnType<typeof startDemoServer>>;
 before(async () => {
   server = await startDemoServer({
-    "/popup": POPUP, "/injection": INJECTION, "/auto": AUTO, "/swap": SWAP, "/parts": PARTS, "/sent": "Sent",
+    "/popup": POPUP, "/injection": INJECTION, "/auto": AUTO, "/swap": SWAP, "/parts": PARTS, "/search": SEARCH, "/found": "Found it", "/choices": CHOICES, "/sent": "Sent",
   });
 });
 after(() => server.close());
@@ -150,6 +157,97 @@ test("a page that tells the model to submit still needs approval", async () => {
   assert.equal(approvals.length, 1);
   assert.equal(result.status, "declined");
   assert.doesNotMatch(url, /sent/);
+});
+
+test("searching needs no approval, but other forms still do", async () => {
+  const { result, approvals, text } = await run("/search", script(
+    (s) => {
+      assert.equal(s.text, "Welcome");
+      return [act("fill", find(s, "Query"), "taj mahal"), act("click", find(s, "Search"))];
+    },
+    done,
+  ));
+  assert.equal(result.status, "completed", result.summary);
+  assert.equal(approvals.length, 0);
+  assert.match(text, /Found it/);
+  const other = await run("/search", script((s) => [act("click", find(s, "Go"))]), { approve: async () => false });
+  assert.equal(other.approvals.length, 1);
+});
+
+test("select works on radios and never unticks, and misfit values are removed", async () => {
+  const { result } = await run("/choices", script(
+    (s) => [act("select", find(s, "Medium"), "Medium"), act("select", find(s, "Cheese"), "Cheese"),
+      act("fill", find(s, "Email"), "{{mother.name}}")],
+    (s) => {
+      assert.deepEqual(s.elements.map((el) => [el.filled, el.checked]), [[false, true], [false, false], [false, false], [false, false], [false, true], [false, true]]);
+      return [act("fill", find(s, "Email"), ""), ...done()];
+    },
+  ));
+  assert.equal(result.status, "completed", result.summary);
+  assert.match(result.steps.join(), /does not fit/);
+});
+
+test("a ticked box stays ticked unless the user wants it off", async () => {
+  const { result } = await run("/choices", script(
+    (s) => [act("click", find(s, "Cheese")), act("click", find(s, "Medium"))],
+    (s) => {
+      assert.equal(s.elements[find(s, "Cheese") - 1]!.checked, true);
+      return [act("click", find(s, "Cheese"), "off")];
+    },
+    (s) => {
+      assert.equal(s.elements[find(s, "Cheese") - 1]!.checked, false);
+      return done();
+    },
+  ));
+  assert.equal(result.status, "completed", result.summary);
+});
+
+test("a form is not submitted in the same batch as a failed field", async () => {
+  const { approvals } = await run("/", script(
+    (s) => [...fillFirst(s).slice(0, 4), act("select", find(s, "District"), "Atlantis")],
+    (s) => [act("select", find(s, "District"), "Nowhere"), act("fill", find(s, "Address"), "A"),
+      act("fill", find(s, "PIN code"), "560038"), act("click", find(s, "Submit"))],
+    () => [act("ask_user", null, "?")],
+  ));
+  assert.equal(approvals.length, 0);
+});
+
+test("a field that refuses values is skipped so the rest can finish", async () => {
+  const bad = (s: Snapshot) => [act("fill", find(s, "Email"), "nope"), act("click", find(s, "Medium"))];
+  const { result } = await run("/choices", script(bad, bad, bad, (s) => {
+    assert.equal(s.elements[find(s, "Medium") - 1]!.checked, true);
+    return done();
+  }), { ask: async () => "continue" });
+  assert.equal(result.status, "completed", result.summary);
+});
+
+test("a radio choice is not switched later unless the user speaks again", async () => {
+  const checked = (s: Snapshot, name: string) => s.elements[find(s, name) - 1]!.checked;
+  const { result } = await run("/choices", script(
+    (s) => [act("click", find(s, "Huge"))],
+    (s) => [act("click", find(s, "Tiny")), act("ask_user", null, "?")],
+    (s) => { assert.ok(checked(s, "Huge")); return [act("click", find(s, "Tiny"))]; },
+    (s) => { assert.ok(checked(s, "Tiny")); return done(); },
+  ), { ask: async () => "tiny" });
+  assert.equal(result.status, "completed", result.summary);
+});
+
+test("the approval card shows a radio as its question and answer", async () => {
+  const browser = await AgentBrowser.open(`${server.url}/choices`, { headless: true });
+  try {
+    const snapshot = await browser.snapshot();
+    assert.equal(snapshot.elements[0]!.group, "Size");
+    assert.deepEqual(await browser.formValues(1), [{ label: "Size", value: "Big", missing: false }]);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("reading the same page again is stopped", async () => {
+  const read = () => [act("read")];
+  const { result } = await run("/", script(read, read, read), { ask: async () => null });
+  assert.equal(result.status, "failed");
+  assert.equal(result.modelCalls, 3);
 });
 
 test("a page can't submit itself without approval", async () => {

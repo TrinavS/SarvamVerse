@@ -6,6 +6,7 @@ import { chromium, type Browser, type Page } from "playwright";
 import { WebSocket } from "ws";
 import { loadProfile } from "../src/config.ts";
 import { startDemoServer } from "../src/demo-server.ts";
+import type { Receipt } from "../src/receipt.ts";
 import { parseMessage, startServer } from "../src/server.ts";
 
 const AGENT_DIR = fileURLToPath(new URL("..", import.meta.url));
@@ -45,6 +46,7 @@ function fakeSarvam(transcripts: string[], options: { slowSpeech?: boolean } = {
   return { fetchFn, spoken, clips, languages };
 }
 
+const receipts: Receipt[] = [];
 let demo: Awaited<ReturnType<typeof startDemoServer>>;
 let chrome: Browser;
 before(async () => {
@@ -62,6 +64,7 @@ after(async () => {
 async function withUi(sarvam: ReturnType<typeof fakeSarvam>, run: (page: Page) => Promise<void>) {
   const server = await startServer({
     apiKey: "test", profile: loadProfile(), site: demo.url, headless: true, fetchFn: sarvam.fetchFn,
+    saveReceipt: async (receipt) => { receipts.push(receipt); return "/tmp/receipt.txt"; },
   });
   const page = await chrome.newPage();
   page.setDefaultTimeout(8_000);
@@ -77,6 +80,15 @@ async function withUi(sarvam: ReturnType<typeof fakeSarvam>, run: (page: Page) =
   }
 }
 
+/** Taps to start and taps again to stop. */
+async function tapToTalk(page: Page) {
+  await page.locator(".mic").click();
+  await page.locator(".mic.recording").waitFor();
+  await page.waitForTimeout(700); // Real recording time, not a wait for the app.
+  await page.locator(".mic").click();
+}
+
+/** Holds the button down while talking. */
 async function talk(page: Page) {
   const box = (await page.locator(".mic").boundingBox())!;
   await page.mouse.move(box.x + 20, box.y + 20);
@@ -90,7 +102,7 @@ test("voice to submitted form: unclear speech is not approval, 'haan' is", async
   const sarvam = fakeSarvam(["मेरी माँ के लिए यह फ़ॉर्म भर दो", "हाँ लेकिन तारीख बदलो", "हाँ"]);
   await withUi(sarvam, async (page) => {
     await page.getByText("जानकारी बोलकर सुनाएँ").click();
-    await talk(page);
+    await tapToTalk(page);
     const card = page.getByRole("alertdialog");
     await card.waitFor();
     assert.match(await card.innerText(), /1961-08-14[\s\S]*560038/);
@@ -99,6 +111,12 @@ test("voice to submitted form: unclear speech is not approval, 'haan' is", async
     assert.ok(await card.isVisible());
     await talk(page);
     await page.getByText("Sunita Verma का काम हो गया").waitFor();
+    assert.match(await page.locator("ol").innerText(), /“Full name” भरा/);
+    assert.doesNotMatch(await page.locator("ol").innerText(), /\{\{/);
+    assert.ok(await page.locator(".view").evaluate((img: HTMLImageElement) => img.naturalWidth > 0));
+    await page.getByRole("button", { name: "रसीद टेक्स्ट एडिटर में खोलें" }).click();
+    await page.getByText("/tmp/receipt.txt").waitFor();
+    assert.equal(receipts[0]!.values.length, 7);
     assert.match(await page.locator(".stats").innerText(), /3 model calls · 2100 tokens/);
   });
   assert.ok(sarvam.clips.length === 3 && sarvam.clips.every((size) => size > 500), "real audio was sent");

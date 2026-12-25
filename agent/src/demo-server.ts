@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 
-const DEMO_PAGE = new URL("../demo-site/index.html", import.meta.url);
+const DEMO_PAGE = new URL("../../docs/form/index.html", import.meta.url);
 
 /** Serves the demo form on this computer. Tests can add extra pages by path. */
 export async function startDemoServer(pages: Record<string, string> = {}) {

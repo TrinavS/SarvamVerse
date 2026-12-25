@@ -8,6 +8,10 @@
   let language = $state("hi-IN");
   let site = $state("");
   let readBack = $state(false);
+  let showWindow = $state(false);
+  let demoSite = $state("");
+  let view = $state("");
+  let savedFile = $state("");
   let connected = $state(true);
   /** The button is held, but the microphone may still be opening. */
   let opening = $state(false);
@@ -17,7 +21,7 @@
   let typed = $state("");
   let heard = $state("");
   let notice = $state("");
-  let steps = $state<{ text: string; ok: boolean }[]>([]);
+  let steps = $state<Of<"step">[]>([]);
   let approval = $state<Of<"approval"> | null>(null);
   let question = $state<Of<"question"> | null>(null);
   let stats = $state<Of<"stats"> | null>(null);
@@ -35,14 +39,16 @@
   const send = (message: FromUi) => {
     if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
   };
-  const saveSettings = () => send({ type: "settings", readBack, site, language });
+  const saveSettings = () => send({ type: "settings", readBack, showWindow, site, language });
 
   function receive(message: ToUi) {
     switch (message.type) {
-      case "ready": site = message.site; saveSettings(); break;
+      case "ready": site = demoSite = message.site; saveSettings(); break;
       case "transcript": heard = message.text; waiting = false; notice = ""; break;
-      case "started": running = true; steps = []; result = stats = null; break;
-      case "step": steps.push({ text: message.text, ok: message.ok }); break;
+      case "started": running = true; steps = []; view = savedFile = ""; result = stats = null; break;
+      case "step": steps.push(message); break;
+      case "view": view = message.image; break;
+      case "receipt-saved": savedFile = message.file; break;
       case "approval": approval = message; break;
       case "question": question = message; break;
       case "answered": approval = question = null; notice = ""; break;
@@ -74,12 +80,33 @@
     send({ type: "audio", data: outcome.audio, replyTo: answering });
   }
 
+  /** A tap starts and the next tap stops. Holding also works, and stops on release. */
+  const TAP_MS = 400;
+  let pressedAt: number | null = null;
+  function press() {
+    if (opening || recording) { stopRecording(); return; }
+    pressedAt = performance.now();
+    void startTalking();
+  }
+  function release() {
+    if (pressedAt !== null && performance.now() - pressedAt > TAP_MS) stopRecording();
+    pressedAt = null;
+  }
+
   function talkKey(event: KeyboardEvent, down: boolean) {
     if (event.key !== " " && event.key !== "Enter") return;
     event.preventDefault();
-    if (!down) stopRecording();
-    else if (!event.repeat) void startTalking();
+    if (!down) release();
+    else if (!event.repeat) press();
   }
+
+  function pickSite(url: string) {
+    site = url;
+    saveSettings();
+  }
+
+  const stepText = (step: Of<"step">) =>
+    step.ok ? t[step.kind].replace("{}", step.target) : step.target ? `${step.target}: ${t.problem}` : t.problem;
 
   function submitText(event: SubmitEvent) {
     event.preventDefault();
@@ -102,7 +129,7 @@
   }
 </script>
 
-<svelte:window onpointerup={() => stopRecording()} onpointercancel={() => stopRecording()} onblur={() => stopRecording()} />
+<svelte:window onpointerup={release} onpointercancel={() => stopRecording()} onblur={() => stopRecording()} />
 
 <header>
   <strong>SarvamVerse</strong>
@@ -117,13 +144,13 @@
 <main>
   <section class="talk">
     <button type="button" class="mic" class:recording disabled={!connected || waiting}
-      onpointerdown={(event) => { if (event.button === 0) void startTalking(); }}
+      onpointerdown={(event) => { if (event.button === 0) press(); }}
       onkeydown={(event) => talkKey(event, true)} onkeyup={(event) => talkKey(event, false)}>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a4 4 0 0 0 4-4V6a4 4 0 1 0-8 0v5a4 4 0 0 0 4 4Zm7-4a7 7 0 0 1-6 6.9V21h-2v-3.1A7 7 0 0 1 5 11h2a5 5 0 0 0 10 0h2Z" /></svg>
       <span>{recording ? t.listening : opening ? t.opening : waiting ? t.thinking : t.hold}</span>
     </button>
 
-    <p class="heard" aria-live="polite">{heard || t.example}</p>
+    <p class="heard" aria-live="polite">{heard || (site.includes("wikipedia.org") ? t.wikiExample : t.example)}</p>
     <p class="notice" role="status">{connected ? notice : t.offline}</p>
 
     <form onsubmit={submitText}>
@@ -132,9 +159,16 @@
     </form>
 
     <div class="settings">
+      <div class="sites">
+        <button type="button" disabled={running} aria-pressed={site === demoSite} onclick={() => pickSite(demoSite)}>{t.form}</button>
+        <button type="button" disabled={running} aria-pressed={site.includes("wikipedia.org")}
+          onclick={() => pickSite("https://en.wikipedia.org/wiki/Main_Page")}>{t.wiki}</button>
+      </div>
       <label>{t.site}<input bind:value={site} onchange={saveSettings} disabled={running} spellcheck="false" /></label>
       <label class="switch"><input type="checkbox" bind:checked={readBack} onchange={saveSettings} />{t.readBack}</label>
       <p>{t.readBackNote}</p>
+      <label class="switch"><input type="checkbox" bind:checked={showWindow} onchange={saveSettings} disabled={running} />{t.showWindow}</label>
+      <p>{t.showWindowNote}</p>
     </div>
   </section>
 
@@ -144,13 +178,18 @@
     {:else if result}
       <div class="status {result.status}"><h1>{t[result.status]}</h1></div>
       <p class="summary">{result.summary}</p>
+      {#if savedFile}
+        <p class="reason">{t.saved} {savedFile}</p>
+      {:else if result.receipt}
+        <button type="button" class="receipt" onclick={() => send({ type: "receipt" })}>{t.receipt}</button>
+      {/if}
     {/if}
 
     {#if approval}
       <div class="card" role="alertdialog" aria-labelledby="approval-title">
         <h2 id="approval-title">{t.approveTitle}</h2>
-        <p>{approval.action}<br /><span class="site">{approval.site}</span></p>
-        <p class="reason">{approval.reason}</p>
+        <p>{t.press}: <strong>{approval.target}</strong><br /><span class="site">{approval.site}</span></p>
+        <p class="reason">{t[approval.code]}</p>
         <dl>
           {#each approval.values as { label, value }}<dt>{label}</dt><dd>{value || t.empty}</dd>{/each}
         </dl>
@@ -163,9 +202,12 @@
       <div class="card"><h2>{question.text}</h2></div>
     {/if}
 
+    {#if view}<img class="view" src="data:image/jpeg;base64,{view}" alt={t.view} />{/if}
+
     {#if steps.length}
       <h2 class="steps-title">{t.steps}</h2>
-      <ol>{#each steps as step}<li class:bad={!step.ok}>{step.text}</li>{/each}</ol>
+      <ol>{#each steps as step}<li class:bad={!step.ok}>{stepText(step)}</li>{/each}</ol>
+      <details><summary>{t.details}</summary><ul>{#each steps as step}<li>{step.text}</li>{/each}</ul></details>
     {/if}
     {#if stats}
       <p class="stats">{stats.modelCalls} model calls · {stats.inputTokens + stats.outputTokens} tokens · {(stats.sarvamMs / 1000).toFixed(1)} s Sarvam time</p>

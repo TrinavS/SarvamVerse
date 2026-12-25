@@ -1,4 +1,4 @@
-import type { Approval, UserLink } from "./agent.ts";
+import type { Approval, Step, UserLink } from "./agent.ts";
 import { phrase, phraseLanguage } from "./phrases.ts";
 import { redact, type Profile } from "./profile.ts";
 import type { ToUi } from "./protocol.ts";
@@ -14,6 +14,8 @@ export interface VoiceOptions {
   send(message: ToUi): void;
   /** Must not throw. Losing the voice should not stop the task. */
   say(text: string, language: string): void;
+  /** Refreshes the picture of the website. */
+  look(): void;
   /** Whether saved details may be spoken, which sends them to Sarvam. */
   readBack(): boolean;
 }
@@ -40,6 +42,7 @@ export class VoiceLink implements UserLink {
     return new Promise((resolve) => {
       this.pending = { id, kind: "approval", resolve };
       send({ type: "approval", id, ...request });
+      this.options.look();
       const details = request.values.filter(({ value }) => value)
         .map(({ label, value }) => `${label}: ${spellNumbers(value)}.`).join(" ");
       say(
@@ -60,8 +63,9 @@ export class VoiceLink implements UserLink {
     });
   }
 
-  onStep(step: { text: string; ok: boolean }): void {
+  onStep(step: Step): void {
     this.options.send({ type: "step", ...step });
+    this.options.look();
   }
 
   /** A spoken or typed reply. Replies meant for an earlier question are ignored. */

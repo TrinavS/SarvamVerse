@@ -43,7 +43,7 @@ export class InvalidPlanError extends Error {}
 
 const NEEDS_ID: ReadonlySet<ActionType> = new Set(["click", "fill", "select"]);
 const NEEDS_VALUE: ReadonlySet<ActionType> = new Set([
-  "navigate", "fill", "select", "scroll", "ask_user", "done",
+  "navigate", "select", "scroll", "ask_user", "done",
 ]);
 
 /** Never trust the API's schema guarantee: check every plan locally as well. */
@@ -76,6 +76,8 @@ function parseAction(input: unknown, index: number): Action {
   if (value !== null && typeof value !== "string") return fail("value must be text");
   if (NEEDS_ID.has(kind) && id === null) return fail(`${kind} needs an id`);
   if (NEEDS_VALUE.has(kind) && !value?.trim()) return fail(`${kind} needs a value`);
+  // An empty fill is fine: it leaves a field blank or clears it.
+  if (kind === "fill" && value === null) return fail("fill needs a value");
   if (kind === "scroll" && value !== "up" && value !== "down") return fail("scroll must be up or down");
   return { type: kind, id: id as number | null, value };
 }

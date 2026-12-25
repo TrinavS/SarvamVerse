@@ -13,7 +13,11 @@ export interface PageElement {
   disabled: boolean;
   filled: boolean;
   checked: boolean;
+  /** The question a radio or checkbox belongs to. */
+  group: string;
   submits: boolean;
+  /** Submits a plain search form, which only opens a results page. */
+  searches: boolean;
   href: string;
   options: string[];
 }
@@ -111,6 +115,12 @@ export class AgentBrowser {
     });
   }
 
+  /** A small picture for the user's own screen. It is never sent to Sarvam. */
+  async picture(): Promise<string | null> {
+    const image = await this.page.screenshot({ type: "jpeg", quality: 60, timeout: 3_000 }).catch(() => null);
+    return image && image.toString("base64");
+  }
+
   takeNotices(): string[] {
     return this.notices.splice(0);
   }
@@ -146,11 +156,18 @@ export class AgentBrowser {
       }
     }
     // Dropdown options are already listed with their element, so don't send them twice.
-    const text = await this.page.evaluate(() =>
-      [...document.querySelectorAll("select")].reduce(
+    // Large sites start with menus, so prefer the main content plus any messages outside it.
+    const text = await this.page.evaluate(() => {
+      const main = document.querySelector<HTMLElement>("main,[role=main]");
+      const parts = main?.innerText.trim()
+        ? [...document.querySelectorAll<HTMLElement>("[role=alert],[role=dialog],dialog[open]")]
+          .filter((el) => !main.contains(el) && el.checkVisibility()).concat(main)
+        : [document.body];
+      return [...document.querySelectorAll("select")].reduce(
         (all, select) => (select.innerText ? all.replace(select.innerText, "") : all),
-        document.body?.innerText ?? "",
-      ));
+        parts.map((part) => part?.innerText ?? "").join("\n"),
+      );
+    });
     return {
       url: this.page.url(),
       title: await this.page.title(),
@@ -197,6 +214,13 @@ export class AgentBrowser {
         const value = field instanceof HTMLSelectElement
           ? [...field.selectedOptions].map((option) => option.label).join(", ")
           : toggle ? (missing ? "" : "Selected") : field.value;
+        if (field.type === "radio" && !missing) {
+          const legend = field.closest("fieldset")?.querySelector("legend")?.textContent?.trim();
+          return [{
+            label: legend || field.name || "Choice", value: label, missing: missing as boolean, inputType: "radio" as string, autocomplete: "",
+            fieldName: field.name,
+          }];
+        }
         return [{
           label: field.type === "hidden" ? `${label} (hidden)` : label,
           value,
@@ -238,6 +262,11 @@ export class AgentBrowser {
       case "fill": {
         const handle = this.handle(action.id);
         await handle.fill(value, { timeout: ACTION_TIMEOUT_MS });
+        const misfit = await handle.evaluate((node) => (node as HTMLInputElement).validity?.typeMismatch === true);
+        if (misfit) {
+          await handle.fill("", { timeout: ACTION_TIMEOUT_MS });
+          return { ok: false, detail: "that value does not fit this kind of field, so it was left empty" };
+        }
         const actual = await handle.evaluate((node) =>
           "value" in node ? String(node.value) : (node.textContent ?? ""));
         await this.settle();
@@ -308,7 +337,7 @@ export class AgentBrowser {
 
 const EMPTY: PageElement = {
   role: "textbox", name: "", fieldName: "", inputType: "", autocomplete: "", required: false,
-  disabled: false, filled: false, checked: false, submits: false, href: "", options: [],
+  disabled: false, filled: false, checked: false, group: "", submits: false, searches: false, href: "", options: [],
 };
 
 function plain(text: string): string {
@@ -338,6 +367,13 @@ function collectElements(limit: number): { node: HTMLElement; info: PageElement 
       (isButtonInput ? clean((el as HTMLInputElement).value) || (el as HTMLInputElement).type : "") ||
       clean(el.getAttribute("placeholder")) || (isField ? "" : clean(el.innerText)) ||
       clean(el.title) || clean(el.querySelector("img")?.alt) || clean(el.getAttribute("name"));
+  };
+
+  const isSearch = (form: HTMLFormElement | null | undefined): boolean => {
+    if (!form || form.method !== "get") return false;
+    const fields = [...form.elements].filter((field) =>
+      field.matches("select,textarea,input:not([type=hidden],[type=submit],[type=button],[type=image],[type=reset])"));
+    return fields.length === 1 && (fields[0]!.matches("[type=search]") || !!form.closest("[role=search]"));
   };
 
   const roleOf = (el: HTMLElement): string => {
@@ -374,7 +410,9 @@ function collectElements(limit: number): { node: HTMLElement; info: PageElement 
             disabled: field.disabled === true || el.getAttribute("aria-disabled") === "true",
             filled: !toggle && el.matches("input,select,textarea") && field.value !== "",
             checked: toggle ? field.checked : el.getAttribute("aria-checked") === "true",
+            group: toggle ? clean(el.closest("fieldset")?.querySelector("legend")?.textContent) || clean(field.name) : "",
             submits: !!submitter?.form && ["submit", "image"].includes(submitter.type),
+            searches: isSearch(submitter?.form),
             href: el instanceof HTMLAnchorElement ? el.href : "",
             options: isSelect ? [...el.options].filter((o) => o.value).slice(0, 40).map((o) => clean(o.label)) : [],
           },

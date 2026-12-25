@@ -4,12 +4,13 @@ import { createServer, type IncomingMessage } from "node:http";
 import type { AddressInfo } from "node:net";
 import { extname } from "node:path";
 import { WebSocketServer, type WebSocket } from "ws";
-import { runTask } from "./agent.ts";
+import { runTask, type Approval, type UserLink } from "./agent.ts";
 import { AgentBrowser } from "./browser.ts";
 import { languageOf, phrase, phraseLanguage, type PhraseKey } from "./phrases.ts";
 import { sarvamPlanner } from "./planner.ts";
 import type { Profile } from "./profile.ts";
 import { VERSION, type FromUi, type Stats, type ToUi } from "./protocol.ts";
+import { openReceipt, type Receipt } from "./receipt.ts";
 import { SarvamClient, type CallStats } from "./sarvam.ts";
 import { VoiceLink } from "./voice.ts";
 
@@ -19,7 +20,7 @@ const TYPES: Record<string, string> = {
 };
 const HEADERS = {
   "Content-Security-Policy":
-    "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; media-src data:; " +
+    "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; media-src data:; " +
     "base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
   "X-Content-Type-Options": "nosniff",
 };
@@ -31,8 +32,10 @@ export interface ServerOptions {
   /** The website used until the user picks another. */
   site: string;
   port?: number;
+  /** Overrides the user's "show window" setting. */
   headless?: boolean;
   fetchFn?: typeof fetch;
+  saveReceipt?: (receipt: Receipt) => Promise<string>;
 }
 
 export async function startServer(options: ServerOptions) {
@@ -106,18 +109,21 @@ class Session {
   private readonly ws: WebSocket;
   private readonly options: ServerOptions;
   private readonly client: SarvamClient;
-  private settings: { readBack: boolean; site: string; language: string };
+  private settings: { readBack: boolean; showWindow: boolean; site: string; language: string };
   private stats: Stats = emptyStats();
   private task: { cancel: AbortController; link: VoiceLink; language: string } | null = null;
   private running: Promise<void> = Promise.resolve();
   private browser: AgentBrowser | null = null;
   private speech = new AbortController();
+  private receipt: Receipt | null = null;
+  private looking: Promise<void> | null = null;
+  private lookAgain = false;
   private listening: AbortController | null = null;
 
   constructor(ws: WebSocket, options: ServerOptions) {
     this.ws = ws;
     this.options = options;
-    this.settings = { readBack: false, site: options.site, language: "hi-IN" };
+    this.settings = { readBack: false, showWindow: false, site: options.site, language: "hi-IN" };
     this.client = new SarvamClient(options.apiKey, (call) => this.count(call), options.fetchFn);
     ws.on("message", (raw) => {
       const message = parseMessage(String(raw));
@@ -142,9 +148,14 @@ class Session {
     switch (message.type) {
       case "settings":
         this.settings = {
-          readBack: message.readBack, language: message.language, site: message.site.trim() || this.options.site,
+          readBack: message.readBack, showWindow: message.showWindow, language: message.language, site: message.site.trim() || this.options.site,
         };
         return;
+      case "receipt": {
+        if (!this.receipt) return;
+        const file = await (this.options.saveReceipt ?? openReceipt)(this.receipt);
+        return this.send({ type: "receipt-saved", file });
+      }
       case "cancel":
         this.listening?.abort();
         this.speech.abort();
@@ -194,29 +205,62 @@ class Session {
       send: (message) => this.send(message),
       say: (text, spoken) => this.say(text, spoken),
       readBack: () => this.settings.readBack,
+      look: () => this.look(),
     });
     this.task = { cancel, link, language };
     this.stats = emptyStats();
+    this.receipt = null;
+    let approved: Approval | null = null;
+    const user: UserLink = {
+      approve: async (request) => {
+        const yes = await link.approve(request);
+        if (yes) approved = request;
+        return yes;
+      },
+      ask: (question) => link.ask(question),
+      onStep: (step) => link.onStep(step),
+    };
     const say = (key: PhraseKey) => this.say(phrase(language, key), phraseLanguage(language));
     try {
       this.send({ type: "started", site: this.settings.site });
       say("start");
       await this.browser?.close().catch(() => {});
-      this.browser = await AgentBrowser.open(siteUrl(this.settings.site), { headless: this.options.headless });
+      this.browser = await AgentBrowser.open(siteUrl(this.settings.site), {
+        headless: this.options.headless ?? !this.settings.showWindow,
+      });
+      this.look();
       const result = await runTask({
         instruction, language, browser: this.browser, planner: sarvamPlanner(this.client),
-        profile: this.options.profile, user: link, signal: cancel.signal,
+        profile: this.options.profile, user, signal: cancel.signal,
       });
-      this.send({ type: "result", status: result.status, summary: result.summary });
+      const done = approved as Approval | null;
+      if (result.status === "completed" && done) {
+        this.receipt = { site: done.site, summary: result.summary, values: done.values, time: new Date() };
+      }
+      this.look();
+      this.send({ type: "result", status: result.status, summary: result.summary, receipt: !!this.receipt });
       if (result.status === "completed") link.speakSafely(result.summary, "done");
       else say(result.status);
     } catch (error) {
       const summary = error instanceof Error ? error.message.split("\n")[0]! : String(error);
-      this.send({ type: "result", status: "failed", summary });
+      this.send({ type: "result", status: "failed", summary, receipt: false });
       say("failed");
     } finally {
       this.task = null;
     }
+  }
+
+  /** Sends a fresh picture, taking one at a time and always ending with the latest state. */
+  private look() {
+    this.lookAgain = true;
+    this.looking ??= (async () => {
+      while (this.lookAgain) {
+        this.lookAgain = false;
+        const image = await this.browser?.picture();
+        if (image) this.send({ type: "view", image });
+      }
+      this.looking = null;
+    })();
   }
 
   /** Newer speech replaces older speech, so the user never hears a stale message. */
@@ -271,10 +315,10 @@ export function parseMessage(raw: string): FromUi | null {
   const id = (value: unknown) => Number.isInteger(value);
   const reply = data.replyTo === null || id(data.replyTo);
   const valid =
-    data.type === "settings" ? typeof data.readBack === "boolean" && text("site") && text("language")
+    data.type === "settings" ? typeof data.readBack === "boolean" && typeof data.showWindow === "boolean" && text("site") && text("language")
     : data.type === "audio" ? text("data") && reply
     : data.type === "text" ? text("text") && reply
     : data.type === "approve" ? id(data.id) && typeof data.yes === "boolean"
-    : data.type === "cancel";
+    : data.type === "cancel" || data.type === "receipt";
   return valid ? (data as unknown as FromUi) : null;
 }

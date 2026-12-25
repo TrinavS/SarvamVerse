@@ -6,9 +6,11 @@
     "node": ">=22.18"
   },
   "scripts": {
+    "build": "vite build ui",
+    "start": "vite build ui --logLevel warn && node src/main.ts",
     "check": "node src/check.ts",
     "task": "node src/cli.ts",
-    "test": "node --test 'test/**/*.test.ts'",
+    "test": "node --test --test-reporter=dot 'test/**/*.test.ts'",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
@@ -16,8 +18,11 @@
     "ws": "^8.23.4"
   },
   "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^7.4.0",
     "@types/node": "^22.20.8",
     "@types/ws": "^8.18.2",
-    "typescript": "^7.1.2"
+    "svelte": "^5.63.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
   }
 }

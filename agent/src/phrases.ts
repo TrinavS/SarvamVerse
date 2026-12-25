@@ -1,0 +1,64 @@
+/** Fixed replies. They cost no model tokens and are always worded the same way. */
+const PHRASES = {
+  "hi-IN": {
+    start: "ठीक है, शुरू कर रहे हैं।",
+    check: "कृपया जानकारी जाँच लीजिए।",
+    checkScreen: "कृपया स्क्रीन पर जानकारी जाँच लीजिए।",
+    proceed: "क्या आगे बढ़ें? हाँ या नहीं कहिए।",
+    unclear: "समझ नहीं आया। कृपया सिर्फ़ हाँ या नहीं कहिए।",
+    unheard: "आवाज़ सुनाई नहीं दी। कृपया फिर से बोलिए।",
+    seeQuestion: "कृपया स्क्रीन पर लिखा सवाल देखिए।",
+    stuck: "यहाँ दिक्कत आ रही है। अब क्या करना चाहिए?",
+    done: "काम पूरा हो गया।",
+    declined: "ठीक है, आगे नहीं बढ़ाया गया।",
+    cancelled: "काम रोक दिया गया।",
+    failed: "काम पूरा नहीं हो पाया।",
+  },
+  "ta-IN": {
+    start: "சரி, தொடங்குகிறேன்.",
+    check: "விவரங்களைச் சரிபார்க்கவும்.",
+    checkScreen: "திரையில் உள்ள விவரங்களைச் சரிபார்க்கவும்.",
+    proceed: "தொடரலாமா? ஆம் அல்லது இல்லை என்று சொல்லுங்கள்.",
+    unclear: "புரியவில்லை. ஆம் அல்லது இல்லை என்று மட்டும் சொல்லுங்கள்.",
+    unheard: "குரல் கேட்கவில்லை. மீண்டும் பேசுங்கள்.",
+    seeQuestion: "திரையில் உள்ள கேள்வியைப் பாருங்கள்.",
+    stuck: "இங்கே ஒரு சிக்கல் உள்ளது. இப்போது என்ன செய்ய வேண்டும்?",
+    done: "வேலை முடிந்தது.",
+    declined: "சரி, தொடரவில்லை.",
+    cancelled: "வேலை நிறுத்தப்பட்டது.",
+    failed: "வேலையை முடிக்க முடியவில்லை.",
+  },
+  "en-IN": {
+    start: "Okay, starting now.",
+    check: "Please check these details.",
+    checkScreen: "Please check the details on the screen.",
+    proceed: "Shall I go ahead? Say yes or no.",
+    unclear: "I didn't understand. Please say only yes or no.",
+    unheard: "I couldn't hear anything. Please try again.",
+    seeQuestion: "Please look at the question on the screen.",
+    stuck: "I'm stuck here. What should I do?",
+    done: "It's done.",
+    declined: "Okay, I didn't go ahead.",
+    cancelled: "Stopped.",
+    failed: "I couldn't finish this.",
+  },
+} as const;
+
+type PhraseLanguage = keyof typeof PHRASES;
+export type PhraseKey = keyof (typeof PHRASES)["en-IN"];
+
+/** Languages without their own phrases get English ones. */
+export function phraseLanguage(language: string): PhraseLanguage {
+  return Object.hasOwn(PHRASES, language) ? (language as PhraseLanguage) : "en-IN";
+}
+
+export function phrase(language: string, key: PhraseKey): string {
+  return PHRASES[phraseLanguage(language)][key];
+}
+
+/** For typed text. Romanised Hindi can't be told apart from English, so use the chosen language. */
+export function languageOf(text: string, fallback: string): string {
+  if (/\p{Script=Tamil}/u.test(text)) return "ta-IN";
+  if (/\p{Script=Devanagari}/u.test(text)) return "hi-IN";
+  return fallback;
+}

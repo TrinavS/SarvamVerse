@@ -1,4 +1,5 @@
 // First-night check of the risky Sarvam parts: npm run check [-- recording.webm]
+// One planning call by default. Use PLANS=5 to repeat it.
 import { readFile } from "node:fs/promises";
 import { basename } from "node:path";
 import { AgentBrowser } from "./browser.ts";
@@ -7,7 +8,7 @@ import { startDemoServer } from "./demo-server.ts";
 import { sarvamPlanner } from "./planner.ts";
 import { SarvamClient } from "./sarvam.ts";
 
-const RUNS = 5;
+const RUNS = Number(process.env.PLANS ?? 1);
 const client = new SarvamClient(loadApiKey(), (stats) => console.log("  ", JSON.stringify(stats)));
 let failed = false;
 const attempt = async (name: string, run: () => Promise<unknown>) => {

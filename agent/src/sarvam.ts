@@ -85,8 +85,8 @@ export class SarvamClient {
     return choice.message.content;
   }
 
-  /** For clips of up to 30 seconds. The language is detected. */
-  async transcribe(audio: Blob, filename: string, signal?: AbortSignal) {
+  /** For clips of up to 30 seconds. Pass "unknown" to detect the language. */
+  async transcribe(audio: Blob, filename: string, language = "unknown", signal?: AbortSignal) {
     const { data, ms } = await this.post<{ transcript?: string; language_code?: string | null }>(
       "/speech-to-text",
       () => {
@@ -94,7 +94,7 @@ export class SarvamClient {
         body.set("file", audio, filename);
         body.set("model", "saaras:v4");
         body.set("mode", "transcribe");
-        body.set("language_code", "unknown");
+        body.set("language_code", language);
         return { body };
       },
       signal,

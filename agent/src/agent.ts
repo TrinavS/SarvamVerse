@@ -1,5 +1,6 @@
 import { InvalidPlanError, type Action } from "./actions.ts";
 import type { AgentBrowser, FormValue, PageElement, Snapshot } from "./browser.ts";
+import { phrase } from "./phrases.ts";
 import type { Planner } from "./planner.ts";
 import { resolveValue, revealValues, toDateInput, UnknownKeyError, type Profile } from "./profile.ts";
 import { assess } from "./safety.ts";
@@ -65,7 +66,7 @@ export async function runTask(options: TaskOptions): Promise<TaskResult> {
     while (modelCalls < MAX_MODEL_CALLS) {
       signal.throwIfAborted();
       if (failures >= MAX_FAILURES_IN_A_ROW) {
-        if (!(await ask(`I'm stuck: ${steps.at(-1)?.replace("FAILED: ", "")}. What should I do?`))) {
+        if (!(await ask(phrase(language, "stuck")))) {
           return finish("failed", "The agent got stuck and had no further instructions");
         }
       }

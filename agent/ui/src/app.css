@@ -1,0 +1,57 @@
+:root {
+  --ink: #1d2433; --muted: #5a6478; --line: #d3d9e4; --paper: #fff; --ground: #f3f5f9;
+  --blue: #2348b5; --red: #b3261e; --green: #1b6b45; --amber: #fff6e0;
+  color: var(--ink); background: var(--ground);
+  font: 17px/1.55 "Noto Sans", "Noto Sans Devanagari", "Noto Sans Tamil", system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; padding: .6rem 1.1rem; border: 1px solid var(--line); border-radius: 6px; background: var(--paper); }
+button:disabled { cursor: default; opacity: .55; }
+:focus-visible { outline: 3px solid #f0a020; outline-offset: 2px; }
+h1, h2, p { margin: 0; }
+
+header { display: flex; flex-wrap: wrap; gap: 1rem; justify-content: space-between; align-items: center; padding: 1rem 2rem; background: var(--paper); border-bottom: 1px solid var(--line); }
+.languages { display: flex; gap: .4rem; }
+.languages button { padding: .3rem .8rem; }
+.languages button[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: #fff; }
+
+main { display: grid; grid-template-columns: minmax(18rem, 25rem) minmax(0, 1fr); gap: 3rem; max-width: 72rem; margin: auto; padding: 2.5rem 2rem; }
+.talk { display: grid; gap: 1.1rem; align-content: start; }
+.mic { display: grid; justify-items: center; gap: .8rem; padding: 2.2rem 1rem; border: 0; border-radius: 14px; background: var(--blue); color: #fff; font-size: 1.25rem; font-weight: 600; touch-action: none; user-select: none; }
+.mic svg { width: 3.5rem; fill: currentColor; }
+.mic.recording { background: var(--red); }
+.heard { font-size: 1.15rem; }
+.notice { color: var(--red); min-height: 1.55em; }
+.talk form { display: flex; gap: .5rem; }
+.talk form input { flex: 1; min-width: 0; }
+input:not([type="checkbox"]) { padding: .6rem .75rem; border: 1px solid #8b95a9; border-radius: 6px; background: var(--paper); }
+.settings { display: grid; gap: .6rem; padding-top: 1.2rem; border-top: 1px solid var(--line); }
+.settings label { display: grid; gap: .25rem; }
+.settings .switch { display: flex; gap: .6rem; align-items: center; }
+.switch input { width: 1.2rem; height: 1.2rem; }
+.settings p, .reason, .site, .stats { color: var(--muted); font-size: .9rem; }
+
+.activity { display: grid; gap: 1.2rem; align-content: start; }
+.status { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
+.status h1 { font-size: 1.7rem; line-height: 1.3; }
+.status.completed h1 { color: var(--green); }
+.status.failed h1 { color: var(--red); }
+.stop { border-color: var(--red); color: var(--red); font-weight: 600; }
+.summary { font-size: 1.15rem; }
+.card { display: grid; gap: 1rem; padding: 1.5rem; border: 1px solid #dfb95a; border-radius: 10px; background: var(--amber); }
+.card h2 { font-size: 1.3rem; }
+dl { display: grid; grid-template-columns: minmax(7rem, auto) 1fr; gap: .4rem 1.5rem; margin: 0; }
+dt { color: var(--muted); }
+dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.choices { display: flex; flex-wrap: wrap; gap: .7rem; }
+.choices .yes { background: var(--green); border-color: var(--green); color: #fff; font-weight: 600; }
+.steps-title { font-size: 1rem; }
+ol { margin: 0; padding-left: 1.6rem; overflow-wrap: anywhere; }
+.bad { color: var(--red); }
+
+@media (max-width: 800px) {
+  main { grid-template-columns: 1fr; gap: 2rem; padding: 1.5rem 1rem; }
+  header { padding: 1rem; }
+}

@@ -113,7 +113,8 @@ test("a missing element is reported, then the user is asked", async () => {
   const bad = () => [act("click", 99)];
   const { result } = await run("/", script(bad, bad), { ask: async (q) => { questions.push(q); return null; } });
   assert.equal(result.status, "failed");
-  assert.match(questions[0]!, /no such element/);
+  assert.match(result.steps.join(), /no such element/);
+  assert.deepEqual(questions, ["यहाँ दिक्कत आ रही है। अब क्या करना चाहिए?"]);
 });
 
 test("an unexpected popup stops the batch and can be closed", async () => {

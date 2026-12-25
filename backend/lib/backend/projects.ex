@@ -81,7 +81,10 @@ defmodule Backend.Projects do
 
                         {:ok, :role_changed}
                     else
-                      {:error, "Need to add a func to add user"}
+                      case ChatManager.add_user(attrs, token) do
+                        {:error, reason} -> {:error, reason}
+                        {:ok, _} -> change_role(attrs, token)
+                      end
                     end
                   end
               end

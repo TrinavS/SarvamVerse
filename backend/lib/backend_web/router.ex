@@ -8,6 +8,22 @@ defmodule BackendWeb.Router do
   scope "/api", BackendWeb do
     pipe_through(:api)
     get("/test", HealthController, :test)
+
+    post("/auth/register", AuthController, :register)
+    post("/auth/login", AuthController, :login)
+    get("/auth/me", AuthController, :me)
+
+    post("/projects", ProjectController, :create)
+
+    post("/chat/:convo_id/add", ChatController, :add_member)
+    get("/chat/all", ChatController, :get_chats)
+    get("/chat/:convo_id", ChatController, :chat_getter)
+    post("/chat/:convo_id", ChatController, :message_sender)
+
+    # all ui helpers
+    get("/chat/search/:username", ChatController, :search_user)
+    get("/chat/:convo_id/members", ChatController, :get_members)
+    get("/chat/:convo_id/search/:text", ChatController, :search_by_text)
   end
 
   # Enable LiveDashboard and Swoosh mailbox preview in development

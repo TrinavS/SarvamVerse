@@ -1,0 +1,11 @@
+{
+  "mother": {
+    "name": "Sunita Verma",
+    "dob": "1961-08-14",
+    "gender": "Female",
+    "mobile": "9000000001",
+    "address": "12 Example Street, Indiranagar",
+    "district": "Bengaluru Urban",
+    "pincode": "560038"
+  }
+}

@@ -2,10 +2,10 @@ import Config
 
 # Configure your database
 config :backend, Backend.Repo,
-  username: "postgres",
-  password: "postgres",
+  username: "om",
+  password: "Welcome@123",
   hostname: "localhost",
-  database: "backend_dev",
+  database: "sarvam_verse",
   stacktrace: true,
   show_sensitive_data_on_connection_error: true,
   pool_size: 10

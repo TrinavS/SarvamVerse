@@ -176,4 +176,12 @@ defmodule Backend.ChatManager do
         {:ok, chats}
     end
   end
+
+  def get_role(project_id, user_id) do
+    Repo.get_by(
+      Backend.Projects.ProjectMembership,
+      user_id: user_id,
+      project_id: project_id
+    )
+  end
 end

@@ -1,9 +1,11 @@
 <script lang="ts">
+  import { onMount } from "svelte";
   import { TABS, type FromUi, type Tab, type ToUi } from "../../src/protocol.ts";
   import { GUIDANCE } from "../../src/legal/guidance.ts";
   import { Desk } from "./desk.svelte.ts";
   import DocumentTab from "./DocumentTab.svelte";
   import DraftTab from "./DraftTab.svelte";
+  import LandingPage from "./LandingPage.svelte";
   import { LEGAL } from "./legal-text.ts";
   import ListenTab from "./ListenTab.svelte";
   import { capture, type Source } from "./live.ts";
@@ -39,6 +41,13 @@
   let stats = $state<Of<"stats"> | null>(null);
   let result = $state<Of<"result"> | null>(null);
 
+  let route = $state<"landing" | "app">(location.pathname === "/" ? "landing" : "app");
+  let menuOpen = $state(false);
+  let scrolled = $state(false);
+  let reconnecting = $state(false);
+  let retryTimer: ReturnType<typeof setTimeout> | null = null;
+  let retryCount = 0;
+
   const desk = new Desk();
   let told = $state(false);
   let source = $state<Source>("mic");
@@ -49,23 +58,116 @@
   const l = $derived(LEGAL[language]!);
   const guide = $derived(GUIDANCE[language]!);
   const example = $derived(
-    desk.tab === "home" ? l.homeExample : desk.tab === "document" ? (desk.document ? l.documentExample : "")
+    desk.tab === "home" ? l.homeExample : desk.tab === "document" ? l.documentExample
     : (desk.tab === "scam" || desk.tab === "draft") && desk.form ? l.formExample
     : desk.tab === "scam" ? l.scamExample : desk.tab === "draft" ? l.homeExample
     : site.startsWith("app:") ? t.appExample[site.slice(4)] : site.includes("wikipedia.org") ? t.wikiExample : t.example);
   const replyTo = $derived(approval?.id ?? script?.id ?? question?.id ?? null);
+  const micDisabledReason = $derived(!connected ? t.disabledOffline : waiting ? t.disabledWait : "");
+  const sendDisabledReason = $derived(!connected ? t.disabledOffline : !typed.trim() ? t.disabledEmpty : "");
+  const listenDisabledReason = $derived(!connected ? t.disabledOffline : !told ? l.consentRequired : "");
+  const pageTitle = $derived(
+    desk.tab === "home" ? l.homeTitle
+    : desk.tab === "document" ? (desk.document ? desk.document.name : l.tabs.document)
+    : desk.tab === "listen" ? (desk.live === "on" ? l.listening : l.tabs.listen)
+    : desk.tab === "scam" ? l.tabs.scam
+    : desk.tab === "draft" ? l.choose
+    : l.tabs.tasks
+  );
   let typeBox = $state<HTMLInputElement>();
   const player = new Audio();
   let stopRecording = () => {};
 
-  const socket = new WebSocket(`ws://${location.host}/?token=${location.hash.slice(1)}`);
-  socket.onclose = () => { connected = false; running = waiting = false; stopSound?.(); stopSound = null; desk.live = "off"; desk.thinking = false; approval = script = question = stage = null; };
-  socket.onmessage = (event) => receive(JSON.parse(event.data));
+  function getToken(): string {
+    const hashToken = location.hash.slice(1);
+    if (hashToken) {
+      sessionStorage.setItem("sarvamverse_token", hashToken);
+      return hashToken;
+    }
+    return sessionStorage.getItem("sarvamverse_token") || "";
+  }
+
+  let socket: WebSocket | null = null;
+
+  function connectSocket(manual = false) {
+    if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
+    if (socket && (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING)) return;
+    if (manual) retryCount = 0;
+    reconnecting = true;
+    const token = getToken();
+    const ws = new WebSocket(`ws://${location.host}/?token=${encodeURIComponent(token)}`);
+    socket = ws;
+    ws.onopen = () => {
+      connected = true;
+      reconnecting = false;
+      retryCount = 0;
+      saveSettings();
+    };
+    ws.onclose = (event) => {
+      if (socket === ws) socket = null;
+      connected = false;
+      reconnecting = false;
+      running = waiting = false;
+      stopSound?.();
+      stopSound = null;
+      desk.live = "off";
+      desk.thinking = false;
+      approval = script = question = stage = null;
+      console.warn("[SarvamVerse] WebSocket closed:", event.code, event.reason || "(no reason)");
+      if (retryCount < 5) {
+        retryCount += 1;
+        retryTimer = setTimeout(() => connectSocket(), 3000);
+      }
+    };
+    ws.onerror = () => {
+      console.warn("[SarvamVerse] WebSocket connection error");
+    };
+    ws.onmessage = (event) => receive(JSON.parse(event.data));
+  }
+
+  onMount(() => {
+    const pathTab = location.pathname.slice(1) as Tab;
+    if (TABS.includes(pathTab)) {
+      desk.tab = pathTab;
+      route = "app";
+    }
+    connectSocket();
+    const onPop = () => {
+      const p = location.pathname;
+      if (p === "/") { route = "landing"; }
+      else {
+        route = "app";
+        const maybeTab = p.slice(1) as Tab;
+        if (TABS.includes(maybeTab)) desk.tab = maybeTab;
+      }
+      menuOpen = false;
+    };
+    window.addEventListener("popstate", onPop);
+    return () => {
+      window.removeEventListener("popstate", onPop);
+      if (retryTimer) clearTimeout(retryTimer);
+      socket?.close();
+    };
+  });
 
   const send = (message: FromUi) => {
-    if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
+    if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
   };
   const saveSettings = () => send({ type: "settings", readBack, showWindow, site, language, notes: notes.slice(0, 12_000) });
+
+  function navigateTo(target: "landing" | "app", tab?: Tab) {
+    route = target;
+    menuOpen = false;
+    if (tab) {
+      desk.tab = tab;
+      heard = notice = "";
+      send({ type: "tab", tab });
+    }
+    const nextPath = target === "landing" ? "/" : "/app";
+    const token = getToken();
+    const nextUrl = token ? `${nextPath}#${token}` : nextPath;
+    if (location.pathname !== nextPath) history.pushState(null, "", nextUrl);
+  }
 
   async function addNotes(input: HTMLInputElement) {
     const file = input.files?.[0];
@@ -74,7 +176,7 @@
     notice = "";
     let text: string | null = null;
     if (/\.pdf$/i.test(file.name)) {
-      const reply = await fetch(`/notes?token=${location.hash.slice(1)}`, { method: "POST", body: file }).catch(() => null);
+      const reply = await fetch(`/notes?token=${encodeURIComponent(getToken())}`, { method: "POST", body: file }).catch(() => null);
       if (reply?.ok) text = await reply.text();
     } else if (file.size < 1_000_000) {
       text = await file.text();
@@ -87,9 +189,7 @@
   }
 
   function openTab(tab: Tab) {
-    desk.tab = tab;
-    heard = notice = "";
-    send({ type: "tab", tab });
+    navigateTo("app", tab);
   }
 
   async function startLive() {
@@ -97,7 +197,7 @@
     player.pause();
     desk.live = "starting";
     const sound = await capture(source, (chunk) => {
-      if (socket.readyState === WebSocket.OPEN && desk.live === "on") socket.send(chunk);
+      if (socket?.readyState === WebSocket.OPEN && desk.live === "on") socket.send(chunk);
     }, () => stopLive()).catch(() => "mic" as const);
     if (typeof sound === "string") {
       desk.live = "off";
@@ -213,51 +313,121 @@
   }
 </script>
 
-<svelte:window onpointerup={release} onpointercancel={() => stopRecording()} onblur={() => stopRecording()} />
+<svelte:window
+  onscroll={() => { scrolled = window.scrollY > 12; }}
+  onpointerup={release}
+  onpointercancel={() => stopRecording()}
+  onblur={() => stopRecording()}
+/>
 
-<header>
-  <strong>SarvamVerse</strong>
-  <div class="languages" role="group" aria-label="Language">
-    {#each [["hi-IN", "हिन्दी"], ["ta-IN", "தமிழ்"], ["en-IN", "English"]] as [code, name]}
-      <button type="button" aria-pressed={language === code}
-        onclick={() => { language = code!; document.documentElement.lang = code!; saveSettings(); }}>{name}</button>
-    {/each}
+<div class={["backdrop", { "is-landing": route === "landing" }]} aria-hidden="true"></div>
+
+<header class={["topbar", { scrolled }]}>
+  <div class="topbar-inner">
+    <button type="button" class="brand" onclick={() => navigateTo("landing")} aria-label="SarvamVerse Home">
+      <svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M12 2v5m0 10v5M2 12h5m10 0h5M4.93 4.93l3.54 3.54m7.06 7.06 3.54 3.54M19.07 4.93l-3.54 3.54M8.47 15.53l-3.54 3.54" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+      </svg>
+      <strong>SarvamVerse</strong>
+    </button>
+
+    <button
+      type="button"
+      class="menu-toggle"
+      aria-expanded={menuOpen}
+      aria-controls="primary-nav"
+      aria-label={l.menuLabel}
+      onclick={() => { menuOpen = !menuOpen; }}
+    >
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d={menuOpen ? "M6 6l12 12M18 6 6 18" : "M4 7h16M4 12h16M4 17h16"} stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+      </svg>
+    </button>
+
+    <nav id="primary-nav" class={{ open: menuOpen }} aria-label="Primary">
+      {#each TABS as tab}
+        <button
+          type="button"
+          aria-current={route === "app" && desk.tab === tab ? "page" : undefined}
+          onclick={() => openTab(tab)}
+        >{l.tabs[tab]}</button>
+      {/each}
+    </nav>
+
+    <div class="languages" role="group" aria-label="Language">
+      {#each [["hi-IN", "हिन्दी"], ["ta-IN", "தமிழ்"], ["en-IN", "English"]] as [code, name]}
+        <button type="button" aria-pressed={language === code}
+          onclick={() => { language = code!; document.documentElement.lang = code!; saveSettings(); }}>{name}</button>
+      {/each}
+    </div>
   </div>
 </header>
-<nav>
-  {#each TABS as tab}<button type="button" aria-current={desk.tab === tab ? "page" : undefined} onclick={() => openTab(tab)}>{l.tabs[tab]}</button>{/each}
-</nav>
 
+{#if route === "landing"}
+  <LandingPage {l} {t} openApp={(tab) => navigateTo("app", tab ?? "home")} />
+{:else}
+<div class="app-header">
+  <h1 class="page-title">{pageTitle}</h1>
+</div>
 <main>
   <section class="talk">
+    {#if !connected}
+      <div class="conn-banner" role="status">
+        <div>
+          <strong>{t.offline}</strong>
+          <p class="reason">{t.offlineHint}</p>
+        </div>
+        <button type="button" class="btn-secondary" disabled={reconnecting} onclick={() => connectSocket(true)}>
+          {reconnecting ? t.retrying : t.retry}
+        </button>
+      </div>
+    {/if}
+
     {#if desk.tab === "listen"}
-      <label class="switch"><input type="checkbox" bind:checked={told} disabled={desk.live !== "off"} />{l.told}</label>
-      {#each [["mic", l.mic], ["tab", l.tab]] as const as [value, label]}
-        <label class="switch"><input type="radio" name="source" {value} bind:group={source} disabled={desk.live !== "off"} />{label}</label>
-      {/each}
-      <label class="switch"><input type="checkbox" bind:checked={speakEnd} />{l.speakEnd}</label>
+      <div class="listen-steps">
+        <div class="listen-step">
+          <span class="step-label">{l.consentGroup}</span>
+          <label class="switch"><input type="checkbox" bind:checked={told} disabled={desk.live !== "off"} /><span>{l.told}</span></label>
+        </div>
+
+        <div class="listen-step">
+          <span class="step-label">{l.sourceGroup}</span>
+          {#each [["mic", l.mic], ["tab", l.tab]] as const as [value, label]}
+            <label class="switch"><input type="radio" name="source" {value} bind:group={source} disabled={desk.live !== "off"} /><span>{label}</span></label>
+          {/each}
+        </div>
+
+        <div class="listen-step">
+          <span class="step-label">{l.summaryGroup}</span>
+          <label class="switch"><input type="checkbox" bind:checked={speakEnd} /><span>{l.speakEnd}</span></label>
+        </div>
+      </div>
+
       {#if desk.live === "off"}
-        <button type="button" class="mic" disabled={!connected || !told} onclick={startLive}>{l.start}</button>
+        <button type="button" class="mic" disabled={!connected || !told} title={listenDisabledReason} onclick={startLive}>{l.start}</button>
+        {#if listenDisabledReason}<p class="disabled-hint">{listenDisabledReason}</p>{/if}
       {:else}
         <button type="button" class="mic recording" disabled={desk.live === "starting"} onclick={stopLive}>{desk.live === "starting" ? l.starting : l.stop}</button>
       {/if}
-      <p class="notice" role="status">{connected ? notice : t.offline}</p>
+      {#if notice}<p class="notice" role="status">{notice}</p>{/if}
       <p class="reason">{l.listenNote}</p>
     {:else}
-    <button type="button" class={["mic", { recording }]} disabled={!connected || waiting}
+    <button type="button" class={["mic", { recording }]} disabled={!connected || waiting} title={micDisabledReason}
       onpointerdown={(event) => { if (event.button === 0) press(); }}
       onkeydown={(event) => talkKey(event, true)} onkeyup={(event) => talkKey(event, false)}>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a4 4 0 0 0 4-4V6a4 4 0 1 0-8 0v5a4 4 0 0 0 4 4Zm7-4a7 7 0 0 1-6 6.9V21h-2v-3.1A7 7 0 0 1 5 11h2a5 5 0 0 0 10 0h2Z" /></svg>
       <span>{recording ? t.listening : opening ? t.opening : waiting ? t.thinking : t.hold}</span>
     </button>
+    {#if micDisabledReason}<p class="disabled-hint">{micDisabledReason}</p>{/if}
 
     <p class="heard" aria-live="polite">{heard || example}</p>
-    <p class="notice" role="status">{connected ? notice : t.offline}</p>
+    {#if notice}<p class="notice" role="status">{notice}</p>{/if}
 
     <form onsubmit={submitText}>
       <input bind:this={typeBox} bind:value={typed} aria-label={t.type} placeholder={t.type} disabled={!connected} />
-      <button disabled={!connected || !typed.trim()}>{t.send}</button>
+      <button disabled={!connected || !typed.trim()} title={sendDisabledReason}>{t.send}</button>
     </form>
+    {#if sendDisabledReason && !connected}<p class="disabled-hint">{sendDisabledReason}</p>{/if}
 
     {#if desk.tab === "tasks"}
     <button type="button" class="make-video" disabled={!connected || running || site.startsWith("app:")}
@@ -292,10 +462,30 @@
 
   <section class="activity">
     {#if desk.tab === "home"}
-      <h1 class="lead">{l.homeTitle}</h1>
-      <div class="cards">
+      <div class="cards grid-2">
         {#each ["document", "listen", "scam", "draft", "tasks"] as const as tab}
-          <button type="button" onclick={() => openTab(tab)}><strong>{l.tabs[tab]}</strong><span>{l.about[tab]}</span></button>
+          <button type="button" class={{ "span-2": tab === "tasks" }} onclick={() => openTab(tab)}>
+            <span class="card-top">
+              <span class="card-title-row">
+                <span class="card-icon" aria-hidden="true">
+                  {#if tab === "document"}
+                    <svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5Zm0 0v5h5M9 13h6m-6 4h4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                  {:else if tab === "listen"}
+                    <svg viewBox="0 0 24 24"><path d="M12 15a4 4 0 0 0 4-4V6a4 4 0 1 0-8 0v5a4 4 0 0 0 4 4Zm7-4a7 7 0 0 1-14 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" /></svg>
+                  {:else if tab === "scam"}
+                    <svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 4.5-3 8.4-7 10-4-1.6-7-5.5-7-10V6l7-3Zm0 5v4m0 3.5h.01" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                  {:else if tab === "draft"}
+                    <svg viewBox="0 0 24 24"><path d="M4 20h4l10.5-10.5a2.1 2.1 0 0 0-3-3L5 17v3Zm9.5-11.5 3 3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                  {:else}
+                    <svg viewBox="0 0 24 24"><path d="M4 5h6v6H4V5Zm10 0h6v6h-6V5ZM4 15h6v6H4v-6Zm10 3h6m-3-3v6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                  {/if}
+                </span>
+                <strong>{l.tabs[tab]}</strong>
+              </span>
+              <span class="card-arrow" aria-hidden="true">→</span>
+            </span>
+            <span>{l.about[tab]}</span>
+          </button>
         {/each}
       </div>
     {:else if desk.tab === "document"}<DocumentTab {desk} {l} {language} {send} />
@@ -303,6 +493,15 @@
     {:else if desk.tab === "scam"}<ScamTab {desk} {l} {language} {send} focus={() => typeBox?.focus()} />
     {:else if desk.tab === "draft"}<DraftTab {desk} {l} {language} {send} />
     {:else}
+    {#if !running && !result && !approval && !script && !question && !view && !steps.length}
+      <div class="empty-panel empty-centered">
+        <svg class="empty-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 5h6v6H4V5Zm10 0h6v6h-6V5ZM4 15h6v6H4v-6Zm10 3h6m-3-3v6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+        <p class="summary">{l.about.tasks}</p>
+        <p class="reason">{example}</p>
+      </div>
+    {/if}
     {#if running}
       <div class="status"><h1>{t.working}</h1><button type="button" class="stop" onclick={cancel}>{t.stop}</button></div>
       {#if stage && !script && !approval}<p class="summary" role="status">{t.stages[stage]}…</p>{/if}
@@ -311,7 +510,7 @@
       <p class="summary">{result.summary}</p>
       {#if result.video}
         <!-- svelte-ignore a11y_media_has_caption: the captions are part of the picture -->
-        <video controls src="/video?token={location.hash.slice(1)}&file={encodeURIComponent(result.video)}"></video>
+        <video controls src="/video?token={encodeURIComponent(getToken())}&file={encodeURIComponent(result.video)}"></video>
         <p class="reason">{result.video}</p>
         <button type="button" class="receipt" onclick={() => send({ type: "show-video" })}>{t.showFolder}</button>
       {/if}
@@ -376,6 +575,7 @@
     {/if}
   </section>
 </main>
+{/if}
 
 {#if desk.scam?.level === "alert" && !desk.dismissed}
   <div class="alarm" role="alertdialog" aria-labelledby="alarm-title">

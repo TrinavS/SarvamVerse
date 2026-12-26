@@ -19,6 +19,33 @@ const hi = {
   threat: "कोई मुझे धमका रहा है", threatNote: "बोलकर या लिखकर बताइए कि कॉल पर क्या कहा जा रहा है। कॉल लंबा हो तो “साथ में सुनिए” भी चला सकते हैं।", lostMoney: "पैसे चले गए, शिकायत करनी है",
   close: "मैंने फ़ोन काट दिया", heardSigns: "ये संकेत मिले", portal: "cybercrime.gov.in खोलिए", chakshu: "चक्षु खोलिए", evidence: "ये सबूत संभालकर रखिए", next: "आगे क्या करें", first: "सबसे पहले",
   fields: "जानकारी", optional: "ज़रूरी नहीं", copy: "कॉपी", copied: "कॉपी हो गया", language: "दस्तावेज़ की भाषा", preview: "पढ़कर जाँचिए", previewNote: "आप यहाँ बदल सकते हैं। ऊपर की जानकारी बदलने पर यह टेक्स्ट फिर से बनेगा।", save: "PDF और Word में सहेजिए", saving: "सहेज रहे हैं…", saved: "सहेजा गया:", showFolder: "फ़ोल्डर में दिखाइए", back: "वापस", choose: "क्या लिखना है?",
+  dropHint: "फ़ाइल यहाँ खींचकर छोड़ें या नीचे से चुनें",
+  consentGroup: "1. सहमति", consentRequired: "सुनना शुरू करने के लिए सहमति ज़रूरी है।", sourceGroup: "2. आवाज़ कहाँ से आएगी", summaryGroup: "3. अंत में",
+  threatSection: "1. अभी धमकी मिल रही है", noticeSection: "2. कोई नोटिस या समन मिला है", moneySection: "3. पैसे चले गए हैं",
+  helplineLabel: "राष्ट्रीय साइबर हेल्पलाइन", helplineNumber: "1930", portalUrl: "cybercrime.gov.in",
+  menuLabel: "मेनू",
+  landing: {
+    heroSub: "भारत में दस्तावेज़ समझने, धोखाधड़ी पहचानने और अपनी भाषा में पत्र लिखने के लिए एक शांत, सुरक्षित सहायक।",
+    startTalking: "बात करना शुरू करें",
+    threatenedCta: "मुझे धमकी मिल रही है",
+    howTitle: "यह कैसे काम करता है",
+    howSteps: [
+      { title: "बोलिए या लिखिए", text: "हिन्दी, तमिल या अंग्रेज़ी में अपना सवाल पूछिए।" },
+      { title: "दस्तावेज़ जोड़िए", text: "अगर आपके पास PDF, Word या फ़ोटो है तो उसे जोड़िए।" },
+      { title: "अपनी भाषा में जवाब पाइए", text: "सीधे शब्दों में अर्थ, चेतावनी और अगले कदम जानिए।" },
+    ],
+    featuresTitle: "आप क्या कर सकते हैं",
+    privacyTitle: "गोपनीयता और सुरक्षा",
+    privacyText: "दस्तावेज़ का टेक्स्ट Sarvam को जाने से पहले आधार, PAN, फ़ोन और खाता नंबर छिपा दिए जाते हैं। नाम और पते नहीं छिपाए जाते। लाइव आवाज़ लिखने के लिए Sarvam को जाती है, और यह ऐप कोई रिकॉर्डिंग नहीं रखता।",
+    privacyPoints: [
+      "दस्तावेज़ का टेक्स्ट Sarvam को जाने से पहले आधार, PAN, फ़ोन और खाता नंबर छिपा दिए जाते हैं।",
+      "नाम और पते नहीं छिपाए जाते हैं।",
+      "लाइव आवाज़ लिखने के लिए Sarvam को जाती है, और यह ऐप कोई रिकॉर्डिंग नहीं रखता।",
+    ],
+    emergencyTitle: "धोखाधड़ी में पैसे चले गए?",
+    emergencyText: "तुरंत राष्ट्रीय साइबर हेल्पलाइन 1930 पर कॉल करें या cybercrime.gov.in पर रिपोर्ट करें।",
+    footerNote: "यह कानूनी सलाह नहीं है। मुफ्त कानूनी सहायता के लिए NALSA 15100 पर कॉल करें।",
+  },
 };
 export type LegalText = typeof hi;
 
@@ -43,6 +70,33 @@ const ta: LegalText = {
   threat: "யாரோ என்னை மிரட்டுகிறார்கள்", threatNote: "அழைப்பில் என்ன சொல்கிறார்கள் என்று பேசுங்கள் அல்லது எழுதுங்கள். நீண்ட அழைப்புக்கு “கூடவே கேளுங்கள்” பயன்படுத்தலாம்.", lostMoney: "பணம் போய்விட்டது, புகார் செய்ய வேண்டும்",
   close: "அழைப்பைத் துண்டித்துவிட்டேன்", heardSigns: "கண்ட அறிகுறிகள்", portal: "cybercrime.gov.in திற", chakshu: "சக்ஷு திற", evidence: "இந்த ஆதாரங்களை வைத்திருங்கள்", next: "அடுத்து என்ன செய்வது", first: "முதலில்",
   fields: "விவரங்கள்", optional: "கட்டாயமில்லை", copy: "நகலெடு", copied: "நகலெடுக்கப்பட்டது", language: "ஆவணத்தின் மொழி", preview: "படித்துச் சரிபாருங்கள்", previewNote: "இங்கே மாற்றலாம். மேலே உள்ள விவரங்களை மாற்றினால் இந்த உரை மீண்டும் உருவாகும்.", save: "PDF மற்றும் Word ஆகச் சேமி", saving: "சேமிக்கிறது…", saved: "சேமிக்கப்பட்டது:", showFolder: "கோப்புறையில் காட்டு", back: "பின்செல்", choose: "என்ன எழுத வேண்டும்?",
+  dropHint: "கோப்பை இங்கே இழுத்துப் போடவும் அல்லது கீழே தேர்ந்தெடுக்கவும்",
+  consentGroup: "1. ஒப்புதல்", consentRequired: "கேட்கத் தொடங்க ஒப்புதல் அவசியம்.", sourceGroup: "2. ஒலி மூலம்", summaryGroup: "3. முடிவு",
+  threatSection: "1. இப்போது மிரட்டல் வருகிறது", noticeSection: "2. நோட்டீஸ் அல்லது சம்மன் வந்துள்ளது", moneySection: "3. பணம் போய்விட்டது",
+  helplineLabel: "தேசிய சைபர் உதவி எண்", helplineNumber: "1930", portalUrl: "cybercrime.gov.in",
+  menuLabel: "பட்டியல்",
+  landing: {
+    heroSub: "இந்தி, தமிழ் மற்றும் ஆங்கிலத்தில் ஆவணங்களைப் புரிந்துகொள்ள, மோசடிகளைக் கண்டறிய மற்றும் கடிதங்கள் எழுத உதவும் எளிய துணை.",
+    startTalking: "பேசத் தொடங்குங்கள்",
+    threatenedCta: "என்னை மிரட்டுகிறார்கள்",
+    howTitle: "இது எப்படி வேலை செய்கிறது",
+    howSteps: [
+      { title: "பேசுங்கள் அல்லது எழுதுங்கள்", text: "இந்தி, தமிழ் அல்லது ஆங்கிலத்தில் உங்கள் கேள்வியைக் கேளுங்கள்." },
+      { title: "ஆவணத்தைச் சேருங்கள்", text: "PDF, Word அல்லது புகைப்படம் இருந்தால் சேர்க்கவும்." },
+      { title: "உங்கள் மொழியில் பதில் பெறுங்கள்", text: "எளிய விளக்கம், எச்சரிக்கைகள் மற்றும் அடுத்த படிகளைத் தெரிந்துகொள்ளுங்கள்." },
+    ],
+    featuresTitle: "நீங்கள் செய்யக்கூடியவை",
+    privacyTitle: "தனியுரிமை மற்றும் பாதுகாப்பு",
+    privacyText: "ஆவண உரை Sarvam-க்கு அனுப்பப்படும் முன் ஆதார், PAN, தொலைபேசி மற்றும் வங்கிக் கணக்கு எண்கள் மறைக்கப்படும். பெயர்களும் முகவரிகளும் மறைக்கப்படாது. நேரடி ஒலி எழுத்தாக மாற்ற Sarvam-க்கு செல்லும்; இந்தச் செயலி பதிவைச் சேமிப்பதில்லை.",
+    privacyPoints: [
+      "ஆவண உரை Sarvam-க்கு அனுப்பப்படும் முன் ஆதார், PAN, தொலைபேசி மற்றும் கணக்கு எண்கள் மறைக்கப்படும்.",
+      "பெயர்களும் முகவரிகளும் மறைக்கப்படாது.",
+      "நேரடி ஒலி எழுத்தாக மாற்ற Sarvam-க்கு செல்லும்; இந்தச் செயலி எந்தப் பதிவையும் சேமிப்பதில்லை.",
+    ],
+    emergencyTitle: "மோசடியில் பணம் இழந்தீர்களா?",
+    emergencyText: "உடனடியாக தேசிய சைபர் உதவி எண் 1930-ஐ அழைக்கவும் அல்லது cybercrime.gov.in-ல் புகார் செய்யவும்.",
+    footerNote: "இது சட்ட ஆலோசனை அல்ல. இலவச சட்ட உதவிக்கு NALSA 15100-ஐ அழைக்கவும்.",
+  },
 };
 
 const en: LegalText = {
@@ -66,6 +120,33 @@ const en: LegalText = {
   threat: "Someone is threatening me", threatNote: "Say or type what the caller is telling you. For a long call you can also use Listen live.", lostMoney: "I lost money and want to report it",
   close: "I have hung up", heardSigns: "Warning signs", portal: "Open cybercrime.gov.in", chakshu: "Open Chakshu", evidence: "Keep this evidence", next: "What to do next", first: "Do this first",
   fields: "Details", optional: "optional", copy: "Copy", copied: "Copied", language: "Language of the document", preview: "Read and check", previewNote: "You can edit it here. Changing a detail above writes this text again.", save: "Save as PDF and Word", saving: "Saving…", saved: "Saved:", showFolder: "Show in folder", back: "Back", choose: "What do you want to write?",
+  dropHint: "Drag and drop a file here, or choose one below",
+  consentGroup: "1. Consent", consentRequired: "Consent is required before you can start listening.", sourceGroup: "2. Audio source", summaryGroup: "3. Summary",
+  threatSection: "1. Being threatened now", noticeSection: "2. Got a notice or summons", moneySection: "3. Lost money",
+  helplineLabel: "National Cyber Crime Helpline", helplineNumber: "1930", portalUrl: "cybercrime.gov.in",
+  menuLabel: "Menu",
+  landing: {
+    heroSub: "Understand policies, spot scam calls and write letters in Hindi, Tamil and English with Sarvam AI.",
+    startTalking: "Start talking",
+    threatenedCta: "I'm being threatened",
+    howTitle: "How it works",
+    howSteps: [
+      { title: "Speak or type", text: "Ask in Hindi, Tamil or English using voice or text." },
+      { title: "Add a document", text: "Upload a PDF, Word file or photo if you have one." },
+      { title: "Get an answer in your language", text: "See plain explanations, exact quotes and next steps." },
+    ],
+    featuresTitle: "What you can do",
+    privacyTitle: "Privacy & safety",
+    privacyText: "Aadhaar, PAN, phone and account numbers are hidden before document text goes to Sarvam. Names and addresses are not. Live audio goes to Sarvam to be transcribed, and the app keeps no recording.",
+    privacyPoints: [
+      "Aadhaar, PAN, phone and account numbers are hidden before document text goes to Sarvam.",
+      "Names and addresses are not hidden.",
+      "Live audio goes to Sarvam to be transcribed, and the app keeps no recording.",
+    ],
+    emergencyTitle: "Lost money to fraud?",
+    emergencyText: "Call the national cyber fraud helpline 1930 right away or report it at cybercrime.gov.in.",
+    footerNote: "This is not legal advice. For free legal aid in India, call 15100 (NALSA).",
+  },
 };
 
 export const LEGAL: Record<string, LegalText> = { "hi-IN": hi, "ta-IN": ta, "en-IN": en };

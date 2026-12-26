@@ -16,11 +16,31 @@
 {:else if desk.case}
   <CaseView {desk} {l} {language} {send} />
 {:else}
-  <h1>{l.choose}</h1>
-  <div class="cards">
+  <div class="cards grid-2">
     {#each ["rent", "deposit", "consumer"] as const as kind}
-      <button type="button" onclick={() => send({ type: "form-start", form: kind, language: language === "hi-IN" ? "hi" : "en" })}><strong>{FORMS[kind].title[index]}</strong></button>
+      <button type="button" onclick={() => send({ type: "form-start", form: kind, language: language === "hi-IN" ? "hi" : "en" })}>
+        <span class="card-top">
+          <span class="card-title-row">
+            <span class="card-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5Zm0 0v5h5M9 13h6m-6 4h4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>
+            </span>
+            <strong>{FORMS[kind].title[index]}</strong>
+          </span>
+          <span class="card-arrow" aria-hidden="true">→</span>
+        </span>
+      </button>
     {/each}
-    <button type="button" onclick={() => send({ type: "case-open" })}><strong>{toolText(language).caseTitle}</strong><span>{toolText(language).caseNote}</span></button>
+    <button type="button" onclick={() => send({ type: "case-open" })}>
+      <span class="card-top">
+        <span class="card-title-row">
+          <span class="card-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M4 5h6l2 2h8v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>
+          </span>
+          <strong>{toolText(language).caseTitle}</strong>
+        </span>
+        <span class="card-arrow" aria-hidden="true">→</span>
+      </span>
+      <span>{toolText(language).caseNote}</span>
+    </button>
   </div>
 {/if}

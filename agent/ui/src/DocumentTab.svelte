@@ -12,6 +12,7 @@
   let file = $state<File | null>(null);
   let reading = $state(false);
   let error = $state("");
+  let dragging = $state(false);
 
   async function upload(chosen: File, allow: boolean) {
     file = chosen;
@@ -19,7 +20,8 @@
     error = "";
     desk.problem = null;
     try {
-      const query = new URLSearchParams({ token: location.hash.slice(1), name: chosen.name, send: allow ? "yes" : "no" });
+      const token = location.hash.slice(1) || sessionStorage.getItem("sarvamverse_token") || "";
+      const query = new URLSearchParams({ token, name: chosen.name, send: allow ? "yes" : "no" });
       const response = await fetch(`/document?${query}`, { method: "POST", body: chosen });
       if (!response.ok) error = await response.text() || l.problems.type;
     } catch {
@@ -31,6 +33,12 @@
     const [chosen] = event.currentTarget.files ?? [];
     event.currentTarget.value = "";
     if (chosen) void upload(chosen, false);
+  }
+  function dropFile(event: DragEvent) {
+    event.preventDefault();
+    dragging = false;
+    const chosen = event.dataTransfer?.files?.[0];
+    if (chosen && !reading) void upload(chosen, false);
   }
 </script>
 
@@ -54,8 +62,9 @@
 {/if}
 
 {#if desk.document}
-  <div class="status"><h1>{desk.document.name}</h1>
-    <div class="choices">{@render picker(l.another)}<button type="button" onclick={() => send({ type: "forget-document" })}>{l.forget}</button></div></div>
+  <div class="status">
+    <div class="choices">{@render picker(l.another)}<button type="button" onclick={() => send({ type: "forget-document" })}>{l.forget}</button></div>
+  </div>
   {#if desk.thinking}<p class="summary" role="status">{l.thinking}</p>{/if}
   {#each desk.answers as answer}
     <article class="answer">
@@ -96,11 +105,25 @@
   <details><summary>{l.whole}</summary>{#each desk.document.clauses as clause}<p class="clause">{clause.text}</p>{/each}</details>
   <p class="reason">{GUIDANCE[language]!.notAdvice}</p>
 {:else if !reading && desk.problem !== "scan"}
-  <div class="drop">
-    <h1>{l.tabs.document}</h1>
-    <p>{l.about.document}</p>
+  <div
+    class={["drop", { dragging }]}
+    role="region"
+    aria-label={l.tabs.document}
+    ondragover={(event) => { event.preventDefault(); dragging = true; }}
+    ondragleave={() => { dragging = false; }}
+    ondrop={dropFile}
+  >
+    <svg class="drop-icon" viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M12 16V4m0 0-4 4m4-4 4 4M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+    </svg>
+    <p class="drop-lead">{l.about.document}</p>
     {@render picker(l.add)}
     <p class="reason">{l.types}</p>
-    <p class="reason">{l.privacy}</p>
+  </div>
+  <div class="privacy-row">
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M7 11V8a5 5 0 0 1 10 0v3m-9 0h8a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+    </svg>
+    <span>{l.privacy}</span>
   </div>
 {/if}

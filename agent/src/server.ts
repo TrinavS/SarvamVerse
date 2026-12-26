@@ -27,6 +27,7 @@ import { VoiceLink } from "./voice.ts";
 const UI_DIR = new URL("../dist/ui/", import.meta.url);
 const TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml",
+  ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp",
 };
 const HEADERS = {
   "Content-Security-Policy":
@@ -71,7 +72,8 @@ export async function startServer(options: ServerOptions) {
       if (path === "/notes") return receiveNotes(request, response, current.client);
       return path === "/document" ? receiveDocument(request, response, current.desk) : receiveEvidence(path, request, response, current.desk);
     }
-    const file = path === "/" ? "index.html" : path.slice(1);
+    const isSpaRoute = path === "/" || path === "/app" || /^\/(document|listen|scam|draft|tasks)$/.test(path);
+    const file = isSpaRoute ? "index.html" : path.slice(1);
     const known = request.headers.host === host && /^(index\.html|assets\/[\w-]+(\.[\w-]+)*)$/.test(file);
     const body = known ? await readFile(new URL(file, UI_DIR)).catch(() => null) : null;
     response.writeHead(body ? 200 : 404, {

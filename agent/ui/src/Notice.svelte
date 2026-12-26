@@ -14,11 +14,16 @@
   let arrived = $state<Arrival | null>(null);
 </script>
 
-<h2>{w.notice}</h2>
 {#if desk.notice === null}
   <p class="reason">{w.noticeNote}</p>
-  <fieldset class="doc-language"><legend class="hidden">{w.noticeNote}</legend>
-    {#each ARRIVALS as way}<label><input type="radio" name="arrived" value={way} bind:group={arrived} />{ARRIVED[way][index]}</label>{/each}
+  <fieldset class="chip-group"><legend class="hidden">{w.noticeNote}</legend>
+    {#each ARRIVALS as way}
+      <label class={["chip", { selected: arrived === way }]}>
+        <input type="radio" name="arrived" value={way} bind:group={arrived} />
+        {#if arrived === way}<span class="chip-check" aria-hidden="true">✓</span>{/if}
+        <span>{ARRIVED[way][index]}</span>
+      </label>
+    {/each}
   </fieldset>
   {#if arrived}<Upload path="/notice" query={{ arrived }} label={l.add} {l} {language} /><p class="reason">{l.privacy}</p>{/if}
 {:else}

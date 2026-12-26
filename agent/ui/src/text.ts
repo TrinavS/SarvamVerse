@@ -22,7 +22,13 @@ const hi = {
   } as Record<string, string>,
   fill: "“{}” भरा", select: "“{}” चुना", click: "“{}” दबाया", navigate: "पेज खोला", scroll: "पेज आगे देखा", read: "पेज पढ़ा",
   ask_user: "आपसे पूछा", problem: "दिक्कत आई, दूसरा तरीका देख रहे हैं", done: "",
-  offline: "कनेक्शन टूट गया। टर्मिनल में प्रोग्राम देखकर पेज फिर से खोलिए।",
+  offline: "सर्वर से कनेक्शन टूट गया है।",
+  offlineHint: "कृपया जाँचें कि सर्वर चल रहा है, फिर फिर से कोशिश करें।",
+  retry: "फिर कोशिश करें",
+  retrying: "कनेक्ट हो रहा है…",
+  disabledOffline: "बोलने या भेजने के लिए कनेक्शन ज़रूरी है।",
+  disabledWait: "पिछले जवाब की प्रतीक्षा हो रही है।",
+  disabledEmpty: "भेजने के लिए कुछ लिखिए।",
 };
 export type Text = typeof hi;
 
@@ -52,7 +58,13 @@ export const TEXT: Record<string, Text> = {
     },
     fill: "“{}” நிரப்பப்பட்டது", select: "“{}” தேர்ந்தெடுக்கப்பட்டது", click: "“{}” அழுத்தப்பட்டது", navigate: "பக்கம் திறக்கப்பட்டது", scroll: "பக்கம் நகர்த்தப்பட்டது", read: "பக்கம் படிக்கப்பட்டது",
     ask_user: "உங்களிடம் கேட்கப்பட்டது", problem: "சிக்கல் ஏற்பட்டது, வேறு வழி முயற்சிக்கப்படுகிறது", done: "",
-    offline: "இணைப்பு துண்டிக்கப்பட்டது. டெர்மினலைச் சரிபார்த்து பக்கத்தை மீண்டும் திறக்கவும்.",
+    offline: "சர்வர் இணைப்பு துண்டிக்கப்பட்டது.",
+    offlineHint: "சர்வர் இயங்குகிறதா என்று சரிபார்த்து மீண்டும் முயற்சிக்கவும்.",
+    retry: "மீண்டும் முயற்சி செய்",
+    retrying: "இணைக்கிறது…",
+    disabledOffline: "பேச அல்லது அனுப்ப சர்வர் இணைப்பு தேவை.",
+    disabledWait: "முந்தைய பதிலுக்காகக் காத்திருக்கிறது.",
+    disabledEmpty: "அனுப்ப ஏதாவது எழுதுங்கள்.",
   },
   "en-IN": {
     hold: "Tap to talk", opening: "Wait, the microphone is starting…", listening: "Listening… tap again when done", thinking: "Understanding…",
@@ -78,6 +90,12 @@ export const TEXT: Record<string, Text> = {
     },
     fill: "Filled “{}”", select: "Chose “{}”", click: "Pressed “{}”", navigate: "Opened a page", scroll: "Scrolled the page", read: "Read the page",
     ask_user: "Asked you", problem: "Hit a problem, trying another way", done: "",
-    offline: "Disconnected. Check the terminal, then reopen the page.",
+    offline: "Disconnected from the server.",
+    offlineHint: "Make sure the local server is running, then try again.",
+    retry: "Retry",
+    retrying: "Reconnecting…",
+    disabledOffline: "Connect to the server to talk or send.",
+    disabledWait: "Waiting for the previous reply.",
+    disabledEmpty: "Type something to send.",
   },
 };

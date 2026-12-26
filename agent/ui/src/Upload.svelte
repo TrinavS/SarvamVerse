@@ -16,7 +16,8 @@
     reading = true;
     problem = null;
     try {
-      const search = new URLSearchParams({ ...query, token: location.hash.slice(1), name: chosen.name, send });
+      const token = location.hash.slice(1) || sessionStorage.getItem("sarvamverse_token") || "";
+      const search = new URLSearchParams({ ...query, token, name: chosen.name, send });
       const response = await fetch(`${path}?${search}`, { method: "POST", body: chosen });
       if (!response.ok) problem = await response.text() || "failed";
     } catch {

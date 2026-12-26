@@ -13,8 +13,9 @@
   const guide = $derived(GUIDANCE[language]!);
 </script>
 
-<div class="status"><h1>{desk.live === "on" ? l.listening : l.tabs.listen}</h1></div>
-<p class="reason">{desk.document ? `${l.withDocument} ${desk.document.name}` : l.withoutDocument}</p>
+{#if desk.lines.length || desk.partial || desk.liveError || desk.summary || desk.findings.length || desk.scam}
+  <p class="reason">{desk.document ? `${l.withDocument} ${desk.document.name}` : l.withoutDocument}</p>
+{/if}
 
 {#if desk.liveError}<p class="notice" role="alert">{l.lost}</p>{/if}
 {#if desk.summary}<div class="card"><h2>{desk.summary}</h2></div>{/if}
@@ -58,6 +59,12 @@
     {#if desk.partial}<li class="partial">{desk.partial}</li>{/if}
   </ol>
 {:else}
-  <p class="summary">{l.nothing}</p>
+  <div class="empty-panel empty-centered">
+    <svg class="empty-icon" viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M12 15a4 4 0 0 0 4-4V6a4 4 0 1 0-8 0v5a4 4 0 0 0 4 4Zm7-4a7 7 0 0 1-14 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+    </svg>
+    <p class="summary">{l.nothing}</p>
+    <p class="reason">{desk.document ? `${l.withDocument} ${desk.document.name}` : l.withoutDocument}</p>
+  </div>
 {/if}
 {#if desk.document}<p class="reason">{guide.notAdvice}</p>{/if}

@@ -48,6 +48,9 @@ export interface Outcome {
 
 type Handle = ElementHandle<HTMLElement>;
 
+/** Hidden browsers draw 3D without the graphics card unless asked, at about 6 pictures a second instead of 60. */
+export const GPU = ["--use-angle=gl-egl", "--enable-gpu", "--ignore-gpu-blocklist"];
+
 const ACTION_TIMEOUT_MS = 5_000;
 const MAX_ELEMENTS = 80;
 /** Article pages have hundreds of links, and every one costs tokens. */
@@ -72,7 +75,8 @@ export class AgentBrowser implements Surface {
 
   static async open(startUrl: string, options: { headless?: boolean; allowedHosts?: string[] } = {}) {
     const hosts = new Set([new URL(startUrl).host, ...(options.allowedHosts ?? [])]);
-    const browser = await chromium.launch({ headless: options.headless ?? false });
+    const headless = options.headless ?? false;
+    const browser = await chromium.launch({ headless, args: headless ? GPU : [] });
     try {
       const context = await browser.newContext({ serviceWorkers: "block" });
       const page = await context.newPage();
@@ -316,6 +320,25 @@ export class AgentBrowser implements Surface {
       default:
         throw new Error(`${action.type} is not a browser action`);
     }
+  }
+
+  /** False if something, such as a pop-up, covers the element. */
+  async reachable(id: number): Promise<boolean> {
+    const handle = this.handle(id);
+    await handle.scrollIntoViewIfNeeded({ timeout: 1_000 }).catch(() => {});
+    return handle.evaluate((node) => {
+      const { left, top, width, height } = node.getBoundingClientRect();
+      const hit = document.elementFromPoint(left + width / 2, top + height / 2);
+      return !!hit && (node.contains(hit) || hit.contains(node) && hit.tagName === "LABEL");
+    }).catch(() => false);
+  }
+
+  /** Brings an element into view and returns its middle. */
+  async centre(id: number): Promise<{ x: number; y: number } | null> {
+    const handle = this.handle(id);
+    await handle.scrollIntoViewIfNeeded({ timeout: ACTION_TIMEOUT_MS }).catch(() => {});
+    const box = await handle.boundingBox();
+    return box && { x: box.x + box.width / 2, y: box.y + box.height / 2 };
   }
 
   private handle(id: number | null): Handle {

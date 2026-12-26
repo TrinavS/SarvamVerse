@@ -2,13 +2,15 @@ import type { Approval, Step, UserLink } from "./agent.ts";
 import { phrase, phraseLanguage } from "./phrases.ts";
 import { redact, type Profile } from "./profile.ts";
 import type { ToUi } from "./protocol.ts";
-import type { ScriptLine } from "./video.ts";
+import type { Review } from "./video.ts";
 import { parseReply } from "./safety.ts";
 
 type Pending =
   | { id: number; kind: "approval"; resolve: (approved: boolean) => void }
   | { id: number; kind: "question"; resolve: (answer: string) => void }
-  | { id: number; kind: "script"; sentences: string[]; resolve: (sentences: string[] | null) => void };
+  | { id: number; kind: "script"; words: Words; resolve: (words: Words | null) => void };
+/** The sentences to speak and the words in the diagram. */
+type Words = { sentences: string[]; labels: string[] };
 
 export interface VoiceOptions {
   language: string;
@@ -66,21 +68,22 @@ export class VoiceLink implements UserLink {
   }
 
   /** Shows a video script to check. A spoken yes accepts it with any changes typed so far. */
-  review(lines: ScriptLine[]): Promise<string[] | null> {
+  review(review: Review): Promise<Words | null> {
     const { language, say, send } = this.options;
     const id = nextId++;
     return new Promise((resolve) => {
-      this.pending = { id, kind: "script", sentences: lines.map((line) => line.say), resolve };
-      send({ type: "script", id, lines });
+      this.pending = { id, kind: "script", words: { sentences: review.lines.map(({ say }) => say), labels: review.labels.map(({ text }) => text) }, resolve };
+      send({ type: "script", id, ...review });
       say(`${phrase(language, "scriptReady")} ${phrase(language, "proceed")}`, phraseLanguage(language));
     });
   }
 
-  editScript(id: number, sentences: string[], yes: boolean | null): void {
+  editScript(id: number, words: Words, yes: boolean | null): void {
     const pending = this.pending;
-    if (pending?.id !== id || pending.kind !== "script" || sentences.length !== pending.sentences.length) return;
-    pending.sentences = sentences;
-    if (yes !== null) this.settle(() => pending.resolve(yes ? sentences : null));
+    if (pending?.id !== id || pending.kind !== "script") return;
+    if (words.sentences.length !== pending.words.sentences.length || words.labels.length !== pending.words.labels.length) return;
+    pending.words = words;
+    if (yes !== null) this.settle(() => pending.resolve(yes ? words : null));
   }
 
   onStep(step: Step): void {
@@ -104,7 +107,7 @@ export class VoiceLink implements UserLink {
       return;
     }
     const yes = answer === "yes";
-    if (pending.kind === "script") this.settle(() => pending.resolve(yes ? pending.sentences : null));
+    if (pending.kind === "script") this.settle(() => pending.resolve(yes ? pending.words : null));
     else this.settle(() => pending.resolve(yes));
   }
 

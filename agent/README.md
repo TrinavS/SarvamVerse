@@ -44,6 +44,15 @@ It starts with made-up details from `profile.example.json`. To use your own, cop
 
 Try it with the made-up policy in `samples/policy.pdf`.
 
+More tools in these sections:
+
+- **Check for traps** goes through the document clause by clause and marks harsh or one-sided terms, with fairer wording to ask for.
+- **What if?** Ask "How much do I get if I stop after 3 years?" The model picks the rule. Code checks every figure, does the sum and shows each step.
+- **Find deadlines** finds every date and time limit with code, asks you about unclear ones, and saves calendar reminders.
+- **Get it in writing** turns points from Listen live into a letter. You choose the points, and nothing is sent.
+- **Got a notice or summons?** shows warning signs in a police, court, tax or bank notice and how to check it. It never says a notice is real.
+- **Case file** puts your story, papers and screenshots into one PDF with a dated timeline.
+
 **This is not legal advice.** For free legal aid in India, call 15100 (NALSA). If you lost money to fraud, call 1930 at once.
 
 - Every quote is checked against the document by code. An answer without a real quote is shown as "not found".
@@ -56,27 +65,50 @@ What goes to Sarvam: the document's text, your questions and live sound. Aadhaar
 
 Needs `poppler-utils` for PDFs, and LibreOffice for Word files.
 
+In long documents, the app first finds the parts that match your question, so answers don't depend on the model reading everything. **Listen live** still compares with the whole document, so use a short one there.
+
 ### Live results so far
+
+Measured on 25 December 2026 with made-up claims and calls.
 
 | Test | Result |
 |---|---|
 | Live transcription of 8 synthetic sentences in Hindi, Tamil and English | 8 of 8 correct |
-| Scam or not, 12 made-up calls | 11 of 12. A chat about scam news raised a false alarm. Fixed, not yet retested. |
-| False claims caught, 8 made-up | 5 of 8. Fixes made, not yet retested. |
-| False alarms on 12 other claims | 2. Fixes made, not yet retested. |
+| Scam or not, 12 made-up calls | 11 of 12. The miss, a false alarm on scam news, passed when retested alone. |
+| False claims caught, 8 made-up | 8 of 8, after fixes. Two earlier runs caught 5 of 8. |
+| False alarms on other claims | 0 of 8, after fixes. 4 more were not retested. |
+| Questions about a 17-page report, in 3 languages | 5 of 6. The miss, "tell me about the project" in Hindi, then worked in 2 of 3 tries. The third got no usable reply. |
+| Traps in a made-up unfair lease, Hindi | 7 of 7, after fixes. The first two versions found none. |
+| Traps in a made-up fair lease | No false alarms |
+| Sum from the sample policy, English | Correct: ₹1,25,000 |
+| Sum from the sample policy, Hindi | Not working yet in 4 tries. Changed since, not retested. |
+| Made-up CBI scam notice, and a harmless court summons | The scam was flagged and the summons wasn't |
+| Deadlines in the court summons, Hindi | 2 of 2, after a fix. The first version missed the court date. |
+| Timeline from a Hindi story | 4 of 4 events, dates correct |
 
-Real voices, scanned documents and drafting by voice have not been tested with Sarvam yet.
+These new tools were each tried on one or two made-up documents only. No lawyer has checked the trap list or the notice advice yet.
+
+The app was improved using these same claims and documents, so expect lower results on new ones.
+
+The questions about the sample policy have not been fully retested. Real voices, scanned documents and drafting by voice have not been tested with Sarvam yet.
 
 ## Explainer videos
 
-Choose a website, then say "इस वेबसाइट का एक मिनट का वीडियो बनाओ" or press **Make a video**.
+Choose a website, then say "इस वेबसाइट का एक मिनट का वीडियो बनाओ" or press **Make a video**. Say what you want in it, for example "Explain this website in 90 seconds and show how the data flows".
 
-1. It looks at the page and up to 3 tabs or buttons you mention.
-2. It writes a script. You can edit it, and nothing is recorded until you say yes.
-3. Sarvam's voice reads the script while the screen is recorded, with captions and highlights.
-4. The video plays in the app and is saved in `Videos/SarvamVerse`.
+1. It splits your request into parts and lists the buttons it wants to press. Nothing is pressed until you say yes.
+2. It uses the website while filming, and presses Reset or Stop afterwards if it started something.
+3. If you asked about data flow, it watches what the page sends and receives, and draws it.
+4. You check the parts, the script and the diagram's words. You can edit them.
+5. Sarvam's voice reads the script. The video is saved in `Videos/SarvamVerse`, in 1920×1080.
 
-This is a narrated screen recording, not an animated advert. Pages that need a login, and games that need real play, show only what a few clicks reveal. It needs `ffmpeg`.
+- **The script is compared with your request by code.** Every part has to be covered, nothing may be added, and numbers have to be on the website. Videos can last up to 3 minutes.
+- **The diagram shows only what can be proven:** seen in the traffic, written on the website, or written in your notes.
+- **How it works (optional)** is for what a browser can't see, such as a database. You can type it or add a README or a typed PDF.
+- Only the *names* of message types and fields are kept from the traffic, never the values. The names, the words on the screens and your notes are sent to Sarvam.
+- It never submits, buys, deletes, edits, saves or logs in. **Some websites do more than the button says**, for example starting a server when a tab is opened, so read the list before you agree.
+
+It needs `ffmpeg`, and a graphics card for smooth 3D. There is no music and no generated footage.
 
 If you ask for something it can't do, such as a phone call or a song, it says so before touching the page.
 
@@ -116,7 +148,8 @@ No other app can be read or controlled. This needs GNOME, with Python's GObject 
 | Public [test form](https://httpbin.org/forms/post) with optional choices, typed Hindi | 1 of 3; one picked the wrong size and one got stuck |
 | Two sums, one note and the stopwatch | 3 of 4; the stopwatch was fixed, then passed |
 | Requests sorted into possible and impossible, 3 languages | 15 of 16, then 5 of 5 new ones after a fix |
-| Hindi video of the demo form | Made with sound, but 28 seconds when 40 was asked |
+| Hindi video of the demo form | Made by the older video maker: 28 seconds when 40 was asked |
+| New video maker, 90 seconds asked | 90.5 seconds, but it missed the buttons and the data flow. Fixed since, not yet retested from start to finish with Sarvam. |
 | Wikipedia answer written in a note | 0 of 4 in early versions, then 2 of 2 after fixes |
 
 The wrong size was fixed afterwards and has only been tested offline. These were run on 25 December 2026. The voices were computer-generated, so real voices may do worse. The demo form usually takes 3 model calls and about 2,100 to 2,500 tokens.

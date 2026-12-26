@@ -9,8 +9,10 @@ export interface Field {
   /** Filled in at the start, and can be changed. */
   preset?: string;
 }
-export type FormKind = "report" | "rent" | "deposit" | "consumer";
-export const FORM_KINDS: readonly FormKind[] = ["report", "rent", "deposit", "consumer"];
+export type FormKind = "report" | "rent" | "deposit" | "consumer" | "confirm";
+export const FORM_KINDS: readonly StartKind[] = ["report", "rent", "deposit", "consumer"];
+/** Started from what was heard while listening, so it is not in FORM_KINDS. */
+export type StartKind = Exclude<FormKind, "confirm">;
 /** The language the finished document is written in. */
 export type DocLanguage = "en" | "hi";
 
@@ -76,6 +78,16 @@ export const FORMS: Record<FormKind, { title: Label; fields: Field[] }> = {
       field("problem", "long", ["What went wrong", "क्या दिक्कत हुई", "என்ன பிரச்சினை"]),
       field("wanted", "long", ["What you want: refund, repair or replacement", "आप क्या चाहते हैं: पैसे वापस, मरम्मत या बदलाव", "உங்களுக்கு என்ன வேண்டும்: பணம், பழுது நீக்கம் அல்லது மாற்று"]),
       field("days", "number", ["Days to respond", "कितने दिन में जवाब दें", "பதிலளிக்க எத்தனை நாட்கள்"], true, "15"),
+    ],
+  },
+  confirm: {
+    title: ["Letter asking for written confirmation", "लिखित पुष्टि माँगने का पत्र", "எழுத்துப்பூர்வ உறுதி கேட்கும் கடிதம்"],
+    fields: [
+      field("name", "text", NAME),
+      field("to", "text", ["Person or company you spoke to", "जिस व्यक्ति या कंपनी से बात हुई", "நீங்கள் பேசிய நபர் அல்லது நிறுவனம்"]),
+      field("about", "text", ["Policy or agreement it was about", "किस पॉलिसी या समझौते के बारे में", "எந்தப் பாலிசி அல்லது ஒப்பந்தம் பற்றி"]),
+      field("talkedOn", "date", ["Date you spoke", "किस तारीख को बात हुई", "பேசிய தேதி"]),
+      field("days", "number", ["Days to respond", "कितने दिन में जवाब दें", "பதிலளிக்க எத்தனை நாட்கள்"], true, "7"),
     ],
   },
 };

@@ -1,5 +1,5 @@
 import type { SarvamClient } from "../sarvam.ts";
-import { parse } from "./answer.ts";
+import { parse } from "./parse.ts";
 import type { Masker } from "./document.ts";
 
 /** Warning signs from I4C's advisory on "digital arrest", plus requests for OTPs or remote control. */

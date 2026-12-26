@@ -52,9 +52,9 @@ export class SarvamClient {
     maxTokens = 1024,
     effort: Effort = "low",
   ): Promise<string> {
-    // JSON replies occasionally run on until the limit. A second try nearly always works.
+    // JSON replies occasionally run on until the limit. A second try, with less thinking, nearly always works.
     const reply = (await this.chatOnce(messages, format, maxTokens, effort, signal)) ??
-      (await this.chatOnce(messages, format, maxTokens, effort, signal));
+      (await this.chatOnce(messages, format, maxTokens, "low", signal));
     if (reply === null) throw new SarvamError(200, "The reply was cut off twice");
     return reply;
   }

@@ -17,6 +17,8 @@
   let site = $state("");
   let readBack = $state(false);
   let showWindow = $state(false);
+  /** What the user wrote about how the website works, for videos. */
+  let notes = $state("");
   let demoSite = $state("");
   let view = $state("");
   let savedFile = $state("");
@@ -63,7 +65,26 @@
   const send = (message: FromUi) => {
     if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
   };
-  const saveSettings = () => send({ type: "settings", readBack, showWindow, site, language });
+  const saveSettings = () => send({ type: "settings", readBack, showWindow, site, language, notes: notes.slice(0, 12_000) });
+
+  async function addNotes(input: HTMLInputElement) {
+    const file = input.files?.[0];
+    input.value = "";
+    if (!file) return;
+    notice = "";
+    let text: string | null = null;
+    if (/\.pdf$/i.test(file.name)) {
+      const reply = await fetch(`/notes?token=${location.hash.slice(1)}`, { method: "POST", body: file }).catch(() => null);
+      if (reply?.ok) text = await reply.text();
+    } else if (file.size < 1_000_000) {
+      text = await file.text();
+      // A picture or a Word file is not readable text.
+      if (text.includes("\0") || text.includes("\ufffd")) text = null;
+    }
+    if (text === null) { notice = t.howBad; return; }
+    notes = [notes.trim(), text.trim()].filter(Boolean).join("\n\n").slice(0, 12_000);
+    saveSettings();
+  }
 
   function openTab(tab: Tab) {
     desk.tab = tab;
@@ -182,7 +203,7 @@
   function sendScript(yes: boolean | null) {
     if (!script) return;
     if (yes !== null) player.pause();
-    send({ type: "script", id: script.id, sentences: script.lines.map((line) => line.say), yes });
+    send({ type: "script", id: script.id, sentences: script.lines.map((line) => line.say), labels: script.labels.map((label) => label.text), yes });
   }
 
   function decide(yes: boolean) {
@@ -241,6 +262,13 @@
     {#if desk.tab === "tasks"}
     <button type="button" class="make-video" disabled={!connected || running || site.startsWith("app:")}
       onclick={() => { typed = t.videoRequest; typeBox?.focus(); }}>{t.makeVideo}</button>
+    {#if !site.startsWith("app:")}
+    <details class="how" open={!!notes}><summary>{t.howLabel}</summary>
+      <textarea rows="4" maxlength="12000" aria-label={t.howLabel} bind:value={notes} onchange={saveSettings}></textarea>
+      <p>{t.howNote}</p>
+      <label class="pick">{t.howFile}<input type="file" accept=".md,.txt,.pdf,text/plain,application/pdf" onchange={(event) => addNotes(event.currentTarget)} /></label>
+    </details>
+    {/if}
 
     <div class="settings">
       <div class="sites">
@@ -271,7 +299,7 @@
         {/each}
       </div>
     {:else if desk.tab === "document"}<DocumentTab {desk} {l} {language} {send} />
-    {:else if desk.tab === "listen"}<ListenTab {desk} {l} {language} />
+    {:else if desk.tab === "listen"}<ListenTab {desk} {l} {language} {send} />
     {:else if desk.tab === "scam"}<ScamTab {desk} {l} {language} {send} focus={() => typeBox?.focus()} />
     {:else if desk.tab === "draft"}<DraftTab {desk} {l} {language} {send} />
     {:else}
@@ -310,7 +338,19 @@
     {:else if script}
       <div class="card">
         <h2>{t.scriptTitle}</h2>
+        <div>
+          <p><strong>{t.asked}</strong></p>
+          <ul class="asked">{#each script.items as item}<li class={{ bad: item.missing !== null }}>{item.text}{#if item.missing !== null}: {t.notShown}. {item.missing}{/if}</li>{/each}</ul>
+          {#if script.avoid.length}<p>{t.leftOut}: {script.avoid.join(", ")}</p>{/if}
+          <p class="reason">{t.lengthNote.replace("{}", String(script.estimate)).replace("{}", String(script.seconds))}</p>
+        </div>
+        {#if script.conflict}<p class="bad"><strong>{t.conflict}</strong> {script.conflict}</p>{/if}
         <p class="reason">{t.scriptNote}</p>
+        {#if script.labels.length}
+          <fieldset class="labels"><legend>{t.diagramWords}</legend>
+            {#each script.labels as label}<label class="line">{label.between}<input aria-label={label.between || t.diagramWords} maxlength="48" bind:value={label.text} oninput={() => sendScript(null)} /></label>{/each}
+          </fieldset>
+        {/if}
         {#each script.lines as line}
           <label class="line">{line.screen}<textarea rows="2" maxlength="600" bind:value={line.say} oninput={() => sendScript(null)}></textarea></label>
         {/each}

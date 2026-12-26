@@ -3,8 +3,12 @@
   import type { LegalText } from "./legal-text.ts";
   import type { FromUi } from "../../src/protocol.ts";
   import { GUIDANCE } from "../../src/legal/guidance.ts";
+  import { TRAPS } from "../../src/legal/trap-kinds.ts";
+  import Deadlines from "./Deadlines.svelte";
+  import { indexOf, toolText } from "./tools-text.ts";
 
   let { desk, l, language, send }: { desk: Desk; l: LegalText; language: string; send: (message: FromUi) => void } = $props();
+  const w = $derived(toolText(language));
   let file = $state<File | null>(null);
   let reading = $state(false);
   let error = $state("");
@@ -57,9 +61,32 @@
     <article class="answer">
       <p class="reason">{answer.question}</p>
       <p class="summary">{answer.text}</p>
+      {#if answer.steps}<div class="sum"><strong>{w.steps}</strong><ol>{#each answer.steps as step}<li>{step}</li>{/each}</ol><p class="reason">{w.stepsNote}</p></div>{/if}
       {#each answer.sources as source}<blockquote>{source.quote}<cite>{l.page} {source.page}</cite></blockquote>{/each}
     </article>
   {/each}
+  <h2>{w.check}</h2>
+  <div class="choices">
+    <button type="button" disabled={desk.traps === "busy"} onclick={() => { desk.traps = "busy"; send({ type: "find-traps" }); }}>{w.findTraps}</button>
+    <button type="button" disabled={desk.deadlines.document === "busy"} onclick={() => { desk.deadlines.document = "busy"; send({ type: "find-deadlines" }); }}>{w.findDates}</button>
+  </div>
+  {#if desk.traps !== undefined}
+    <h2>{w.traps}</h2>
+    {#if desk.traps === "busy"}<p class="reason" role="status">{w.busy}</p>
+    {:else if desk.traps === null}<p class="notice" role="alert">{w.failed}</p>
+    {:else}
+      {#if desk.traps.unread}<p class="notice" role="status">{w.unread} {desk.traps.unread}</p>{/if}
+      {#each desk.traps.traps as trap}
+        <article class={["trap", TRAPS[trap.trap].level]}>
+          <h3><span class="badge">{w[TRAPS[trap.trap].level]}</span> {TRAPS[trap.trap].title[indexOf(language)]}</h3>
+          {#if trap.means}<p>{trap.means}</p>{/if}
+          <blockquote>{trap.quote}<cite>{l.page} {trap.page}</cite></blockquote>
+          {#if trap.ask}<p><strong>{w.ask}</strong> {trap.ask}</p>{/if}
+        </article>
+      {:else}<p>{w.noTraps}</p>{/each}
+    {/if}
+  {/if}
+  <Deadlines {desk} of="document" {l} {language} {send} />
   <h2>{l.points}</h2>
   {#if !desk.points}<p class="reason" role="status">{l.pointsWait}</p>
   {:else if !desk.points.length}<p class="reason">{l.pointsNone}</p>

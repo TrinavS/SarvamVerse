@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readdir, readFile, rm, stat } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -94,6 +94,9 @@ test("in the app: read a policy, ask about it, then catch a false claim while li
     await type(page, "What if I stop after 2 years?");
     await page.getByText("30% of the premiums.", { exact: true }).waitFor();
     await page.getByText("30% of the total premiums paid is payable").first().waitFor();
+
+    await type(page, "And after 4 years?"); // No reply is saved for this one.
+    await page.getByText("Sarvam didn't reply, so I couldn't check.").waitFor();
 
     await tab(page, "Listen live");
     const start = page.getByRole("button", { name: "Start listening" });
@@ -191,4 +194,143 @@ test("documents from other websites are refused", async () => {
   } finally {
     await server.close();
   }
+});
+
+/** Set SHOTS to a folder to look at the screens. */
+const shot = async (page: Page, name: string) => {
+  if (!process.env.SHOTS) return;
+  for (const [button, language] of [["हिन्दी", "hi"], ["தமிழ்", "ta"], ["English", "en"]] as const) {
+    await page.getByRole("button", { name: button }).click();
+    await page.screenshot({ path: join(process.env.SHOTS, `${name}-${language}.png`), fullPage: true });
+  }
+};
+const lastSaved = async (kind: string) => join(work, "out", (await readdir(join(work, "out"))).filter((name) => name.startsWith(kind) && name.endsWith(".pdf")).sort().at(-1)!);
+
+test("in the app: check a policy for traps and deadlines, and work out a sum", async () => {
+  const trap = { trap: "lock_in", favours: "other side", harsh: true, clause: 4, quote: "payable every year for 10 years", means: "You must pay for 10 years.", ask: "Ask for a shorter payment period." };
+  // The policy has a cancellation period of 30 days, which the code finds by itself.
+  const due = (prompt: string) => ({ times: [...prompt.matchAll(/^(\d+): "30 days" in \[(\d+)\]$/gm)].filter(([, , clause]) => prompt.includes(`[${clause}] 4.1`)).map(([, number]) =>
+    ({ number: Number(number), about: "", must_act: true, what: "Return the policy", event: "getting the policy", before: false, event_date: "" })) });
+  const sum = { other_question: false, sources: [{ clause: 0, quote: "30% of the total premiums paid is payable" }], missing: "", steps: [] };
+  const sarvam = fake({
+    document_points: [POINTS], document_traps: [(prompt) => ({ clauses: [{ ...trap, clause: Number(/\[(\d+)\][^\n]*payable every year for 10 years/.exec(prompt)![1]) }] }), { clauses: [] }],
+    document_deadlines: [due, due],
+    document_answer: [{ meaning: "", asks_amount: true, found: true, answer: "You get 30% of the premiums.", sources: sum.sources }],
+    document_sum: [{ ...sum, missing: "How much do you pay each year?" }, { ...sum,
+      steps: [
+        { label: "Paid so far", op: "multiply", first: { from: "person", value: "50000", unit: "rupees" }, second: { from: "person", value: "2", unit: "years" } },
+        { label: "You get", op: "percent", first: { from: "document", value: "30", unit: "percent" }, second: { from: "step", value: "1", unit: "rupees" } },
+      ] }],
+  });
+  await withApp(sarvam, async (page, launched) => {
+    await tab(page, "My document");
+    await page.locator("input[type=file]").setInputFiles(POLICY);
+    await page.getByRole("button", { name: "Check for traps" }).click();
+    await page.getByText("You must pay for 10 years.").waitFor();
+    await page.getByText("Serious", { exact: true }).waitFor();
+    await page.getByText("were not checked").waitFor(); // Only one clause was judged.
+    await page.getByRole("button", { name: "Find deadlines" }).click();
+    const date = page.locator(".event-date input");
+    await date.fill("2027-01-31");
+    await page.getByText("2 March 2027").waitFor();
+    await page.getByRole("button", { name: "Save reminders" }).click();
+    await page.getByText(/reminders-.*\.ics/).waitFor();
+    assert.equal(launched.at(-1)![0], "gnome-calendar");
+    assert.match(await readFile(launched.at(-1)![1]!, "utf8"), /DTSTART;VALUE=DATE:20270302/);
+
+    await type(page, "What do I get if I stop after 2 years?");
+    await page.getByText("How much do you pay each year?").waitFor();
+    await type(page, "50 thousand");
+    await page.getByText("By the document's rule: ₹30,000").waitFor();
+    await page.getByText("You get: 30% × ₹1,00,000 = ₹30,000").waitFor();
+    await shot(page, "document");
+  });
+});
+
+test("in the app: a promise that isn't on paper becomes a letter, but only if it is ticked", async () => {
+  const sarvam = fake({ document_points: [POINTS], claim_check: [
+    { claims: [{ ...claim(1, "contradicts", "payable every year for 10 years"), claim: "You pay for only 5 years" }] },
+    { claims: [{ ...claim(1, "not_written", ""), claim: "A free phone" }] }, { claims: [{ ...claim(1, "not_written", ""), claim: "A free phone" }] },
+  ] });
+  await withApp(sarvam, async (page) => {
+    await tab(page, "My document");
+    await page.locator("input[type=file]").setInputFiles(POLICY);
+    await page.getByText("You pay for 10 years.").waitFor();
+    await tab(page, "Listen live");
+    await page.getByText("I have told the other person").click();
+    await page.getByRole("button", { name: "Start listening" }).click();
+    await page.getByRole("heading", { name: "Listening" }).waitFor();
+    say("You pay for only five years.");
+    await page.locator(".clash").waitFor();
+    say("And you get a free phone.");
+    await page.locator(".unwritten").waitFor();
+    await page.getByRole("button", { name: "Stop listening" }).click();
+    const write = page.getByRole("button", { name: "Write to them" });
+    await write.waitFor();
+    assert.ok(await write.isDisabled(), "nothing is ticked for the user");
+    await page.getByRole("checkbox", { name: /only 5 years/ }).check();
+    await shot(page, "listen");
+    await write.click();
+    await page.getByLabel("Your full name").fill("Asha");
+    await page.getByLabel("Person or company you spoke to").fill("Suraksha Life");
+    await page.getByLabel("Days to respond").fill("10");
+    await page.getByLabel("Days to respond").blur();
+    const preview = page.locator("#preview");
+    await preview.waitFor();
+    const letter = await preview.inputValue();
+    assert.match(letter, /only 5 years[\s\S]*payable every year for 10 years[\s\S]*within 10 days/);
+    assert.ok(!letter.includes("free phone"));
+    await shot(page, "letter");
+  });
+});
+
+test("in the app: a notice gets warning signs and a safe way to check it, never a stamp of approval", async () => {
+  const quote = "payable every year for 10 years";
+  const reply = (signs: object[]) => ({ kind: "tax", sender: { clause: 0, quote }, wants: [{ clause: 0, quote, text: "Pay for 10 years." }], signs });
+  const sarvam = fake({ notice_check: [reply([{ sign: "secret", clause: 0, quote }]), reply([])], document_deadlines: [{ times: [] }] });
+  await withApp(sarvam, async (page) => {
+    await tab(page, "Scam help");
+    assert.equal(await page.locator("input[type=file]").count(), 0, "how it arrived comes first");
+    await page.getByLabel("On WhatsApp or SMS").check();
+    await page.locator("input[type=file]").setInputFiles(POLICY);
+    await page.getByRole("heading", { name: "Strong warning signs" }).waitFor();
+    await page.getByText("Don't ignore it.").waitFor();
+    await page.getByText("Authenticate Notice/Order").waitFor();
+    await shot(page, "notice");
+    await page.getByRole("button", { name: "Remove" }).click();
+    await page.getByLabel("By hand").check();
+    await page.locator("input[type=file]").setInputFiles(POLICY);
+    await page.getByRole("heading", { name: "I can't tell if this is real" }).waitFor();
+    await page.getByText("This check couldn't be finished").waitFor(); // No deadlines are saved for this one.
+    assert.doesNotMatch((await page.locator(".activity").innerText()).replace("I can't tell if this is real", ""), /is (genuine|safe|real)/);
+  });
+  assert.ok(sarvam.spoken.some((text) => text.includes("strong warning signs")));
+});
+
+test("in the app: a story and papers become one PDF with a timeline", async () => {
+  const sarvam = fake({ route: [{ kind: "case" }], case_events: [{ events: [{ source: 0, clause: 1, quote: "I paid Rs 5,000 on 5 March 2026", what: "Paid Rs 5,000.", date: "5 March 2026" }] }] });
+  await withApp(sarvam, async (page) => {
+    await tab(page, "Write a document");
+    await type(page, "I paid Rs 5,000 on 5 March 2026.");
+    await page.getByRole("heading", { name: "Case file for a dispute" }).waitFor();
+    await type(page, "He never came."); // More of the story, not a new request.
+    await page.locator("#story").waitFor();
+    await page.waitForFunction(() => (document.querySelector("#story") as HTMLTextAreaElement).value.includes("He never came."));
+    await page.locator("input[type=file]").setInputFiles(POLICY);
+    await page.locator(".evidence").getByText("policy.pdf").waitFor();
+    await page.getByRole("button", { name: "Make the timeline" }).click();
+    const event = page.locator(".event");
+    await event.waitFor();
+    assert.equal(await event.locator("input").inputValue(), "2026-03-05");
+    await event.locator("textarea").fill("Paid the agent Rs 5,000 in cash.");
+    await page.getByRole("button", { name: "Save the case file as PDF" }).click();
+    await page.getByText(/case-.*\.pdf/).waitFor({ timeout: 30_000 });
+    await shot(page, "case");
+  });
+  const saved = await lastSaved("case-");
+  const { clauses } = await readDocument(await readFile(saved), "case.pdf", { client: fake({}).client, allowUpload: false, signal });
+  const text = clauses.map((clause) => clause.text).join("\n");
+  assert.match(text, /Paid the agent Rs 5,000 in cash/);
+  assert.match(text, /30% of the total premiums paid is payable/);
+  if (process.env.SHOTS) await writeFile(join(process.env.SHOTS, "case.pdf"), await readFile(saved));
 });

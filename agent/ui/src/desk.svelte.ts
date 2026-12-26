@@ -1,6 +1,10 @@
 import type { FormState, Tab, ToUi } from "../../src/protocol.ts";
 import type { KeyPoint } from "../../src/legal/answer.ts";
 import type { LegalDocument } from "../../src/legal/document.ts";
+import type { CaseState } from "../../src/legal/casefile.ts";
+import type { Deadline } from "../../src/legal/deadlines.ts";
+import type { NoticeCheck } from "../../src/legal/notice.ts";
+import type { TrapResult } from "../../src/legal/traps.ts";
 import type { ClaimCheck, Line } from "../../src/legal/listen.ts";
 
 type Of<T extends ToUi["type"]> = Extract<ToUi, { type: T }>;
@@ -8,6 +12,9 @@ export interface HeardLine extends Line {
   state: "waiting" | "checked" | "failed" | "plain";
   checks: ClaimCheck[];
 }
+
+/** Undefined was not asked for, "busy" is on its way, and null failed. */
+export type Result<T> = T | "busy" | null | undefined;
 
 /** What the legal screens show. The server owns the real state. */
 export class Desk {
@@ -28,6 +35,18 @@ export class Desk {
   dismissed = $state(false);
   form = $state<FormState | null>(null);
   files = $state<string[]>([]);
+  traps = $state<Result<TrapResult>>();
+  deadlines = $state<Record<"document" | "notice", Result<Deadline[]>>>({ document: undefined, notice: undefined });
+  /** Dates that could not be explained. */
+  unread = $state({ document: 0, notice: 0 });
+  /** The calendar file, once it is saved. */
+  reminders = $state<string[]>([]);
+  findings = $state<ClaimCheck[]>([]);
+  notice = $state<string | null>(null);
+  noticeCheck = $state<Result<NoticeCheck>>();
+  case = $state<CaseState | null>(null);
+  caseState = $state<"idle" | "busy" | "failed" | "saving">("idle");
+  caseFiles = $state<string[]>([]);
 
   receive(message: ToUi): void {
     switch (message.type) {
@@ -37,6 +56,8 @@ export class Desk {
         this.document = message.document;
         this.problem = this.points = null;
         this.answers = [];
+        this.traps = this.deadlines.document = undefined;
+        this.findings = this.reminders = [];
         break;
       case "document-problem": this.problem = message.problem; break;
       case "points": this.points = message.points; break;
@@ -46,6 +67,7 @@ export class Desk {
         this.partial = "";
         if (message.state === "starting") {
           this.lines = [];
+          this.findings = [];
           this.summary = this.liveError = "";
           this.scam = null;
           this.dismissed = false;
@@ -71,8 +93,30 @@ export class Desk {
         if (this.form?.kind !== message.form?.kind) this.files = [];
         this.form = message.form;
         break;
-      case "saved": this.files = message.files; break;
-      case "notice": case "result": case "started": this.thinking = false;
+      case "saved":
+        if (message.what === "form") this.files = message.files;
+        else if (message.what === "reminders") this.reminders = message.files;
+        else { this.caseFiles = message.files; this.caseState = "idle"; }
+        break;
+      case "traps": this.traps = message.result; break;
+      case "deadlines": this.deadlines[message.of] = message.deadlines; this.unread[message.of] = message.unread ?? this.unread[message.of]; break;
+      case "findings": this.findings = message.findings; break;
+      case "notice-open":
+        this.notice = message.name;
+        this.noticeCheck = this.deadlines.notice = message.name === null ? undefined : "busy";
+        this.reminders = [];
+        break;
+      case "notice-check": this.noticeCheck = message.check; break;
+      case "case":
+        this.case = message.state;
+        this.thinking = false;
+        this.caseState = "idle";
+        this.caseFiles = [];
+        break;
+      case "case-failed": this.caseState = "failed"; break;
+      case "notice": case "result": case "started":
+        this.thinking = false;
+        if (this.caseState === "saving") this.caseState = "failed";
     }
   }
 }

@@ -41,7 +41,7 @@ export interface ReadOptions {
 
 export async function readDocument(data: Buffer, name: string, options: ReadOptions): Promise<LegalDocument> {
   if (data.length > MAX_FILE_BYTES) throw new DocumentError("size");
-  const type = sniff(data);
+  const type = fileType(data);
   if (!type) throw new DocumentError("type");
   let pages = type === "pdf" ? await readPdf(data, options.signal) : null;
   if (!pages) {
@@ -61,7 +61,7 @@ const MIME = {
 };
 
 /** Goes by the content, because a file name can say anything. */
-function sniff(data: Buffer): keyof typeof MIME | null {
+export function fileType(data: Buffer): keyof typeof MIME | null {
   if (data.subarray(0, 1024).includes("%PDF-")) return "pdf";
   if (data.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))) return "jpg";
   if (data.subarray(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47]))) return "png";

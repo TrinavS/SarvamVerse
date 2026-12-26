@@ -1,10 +1,10 @@
 import type { SarvamClient } from "../sarvam.ts";
-import { parse } from "./answer.ts";
+import { parse } from "./parse.ts";
 import type { Masker } from "./document.ts";
 import { cleanValue, FORMS, type DocLanguage, type Field, type FormKind, type Values } from "./fields.ts";
 
 /** The wording is fixed. The model only fills in answers, so it can't invent a clause. */
-export function draftText(kind: FormKind, values: Values, language: DocLanguage, today = new Date()): string {
+export function draftText(kind: FormKind, values: Values, language: DocLanguage, today = new Date(), points: ConfirmPoint[] = []): string {
   const locale = language === "hi" ? "hi-IN" : "en-IN";
   const date = (value: Date) => value.toLocaleDateString(locale, { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
   const v = (key: string): string => {
@@ -16,10 +16,18 @@ export function draftText(kind: FormKind, values: Values, language: DocLanguage,
   };
   // Today's date as the user's own calendar shows it.
   const now = date(new Date(Date.UTC(today.getFullYear(), today.getMonth(), today.getDate())));
-  return TEMPLATES[kind][language](v, now, values).trim();
+  return TEMPLATES[kind][language](v, now, values, points).trim();
 }
 
-type Template = (v: (key: string) => string, today: string, raw: Values) => string;
+type Template = (v: (key: string) => string, today: string, raw: Values, points: ConfirmPoint[]) => string;
+
+/** Something said in the conversation that the user wants in writing. */
+export interface ConfirmPoint {
+  claim: string;
+  /** What the document says, or empty if it says nothing. */
+  quote: string;
+  page: number | null;
+}
 
 const TEMPLATES: Record<FormKind, Record<DocLanguage, Template>> = {
   rent: {
@@ -205,6 +213,53 @@ ${v("name")}`,
 कृपया ${v("days")} दिनों के अंदर इसका समाधान करके लिखित जवाब दीजिए। समाधान न होने पर मुझे राष्ट्रीय उपभोक्ता हेल्पलाइन या उपभोक्ता आयोग के पास जाना पड़ सकता है।
 
 बिल और अन्य सबूतों की प्रतियाँ साथ में हैं।
+
+भवदीय,
+
+
+______________________
+${v("name")}`,
+  },
+  // Speech can be misheard, so this says what the user understood, never what the other side "said".
+  confirm: {
+    en: (v, today, _raw, points) => `
+Request for written confirmation
+
+Date: ${today}
+
+To: ${v("to")}
+
+Subject: Our conversation on ${v("talkedOn")} about ${v("about")}
+
+Dear Sir or Madam,
+
+Thank you for speaking with me. Before I decide, I would like to confirm a few points in writing.
+
+${points.map(({ claim, quote, page }, i) => `${i + 1}. My understanding of our conversation: ${claim}\n${quote ? `The document says (page ${page}): "${quote}"` : "I could not find this in the document."}`).join("\n\n")}
+
+Please tell me in writing, within ${v("days")} days, whether each point is correct. If it is, please send me the document with that term included. If I have misunderstood anything, please correct me.
+
+Yours sincerely,
+
+
+______________________
+${v("name")}`,
+    hi: (v, today, _raw, points) => `
+लिखित पुष्टि के लिए अनुरोध
+
+तारीख: ${today}
+
+सेवा में: ${v("to")}
+
+विषय: ${v("about")} के बारे में ${v("talkedOn")} को हुई बातचीत
+
+महोदय/महोदया,
+
+मुझसे बात करने के लिए धन्यवाद। कोई फ़ैसला लेने से पहले मैं कुछ बातों की लिखित पुष्टि चाहता/चाहती हूँ।
+
+${points.map(({ claim, quote, page }, i) => `${i + 1}. बातचीत से मैंने यह समझा: ${claim}\n${quote ? `दस्तावेज़ में लिखा है (पन्ना ${page}): "${quote}"` : "यह बात मुझे दस्तावेज़ में नहीं मिली।"}`).join("\n\n")}
+
+कृपया ${v("days")} दिनों के अंदर लिखकर बताइए कि हर बात सही है या नहीं। सही हो तो उस शर्त के साथ दस्तावेज़ भेजिए। अगर मैंने कुछ ग़लत समझा है तो कृपया बताइए।
 
 भवदीय,
 

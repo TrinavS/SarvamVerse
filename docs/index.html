@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SarvamVerse: speak, and it fills the form</title>
+<meta name="description" content="A voice agent that uses English websites for Hindi and Tamil speakers, and asks before submitting.">
+<style>
+  :root { --ink: #1d2433; --muted: #5a6478; --line: #d3d9e4; --blue: #2348b5; color: var(--ink); background: #f3f5f9;
+    font: 18px/1.6 "Noto Sans", "Noto Sans Devanagari", "Noto Sans Tamil", system-ui, sans-serif; }
+  * { box-sizing: border-box; }
+  body { margin: 0; }
+  main { max-width: 64rem; margin: auto; padding: 4rem 1.5rem; }
+  h1 { max-width: 18em; margin: 0 0 1rem; font-size: clamp(2rem, 5vw, 3.2rem); line-height: 1.2; }
+  h2 { margin: 3.5rem 0 .8rem; font-size: 1.5rem; }
+  p, li { max-width: 42rem; }
+  .quote { margin: 0 0 1rem; font-size: 1.35rem; color: var(--blue); font-weight: 600; }
+  img, video { display: block; width: 100%; height: auto; margin-top: 2.5rem; border: 1px solid var(--line); border-radius: 8px; }
+  a { color: var(--blue); }
+  .links { display: flex; flex-wrap: wrap; gap: .8rem; margin-top: 1.8rem; }
+  .links a { padding: .65rem 1.2rem; border: 1px solid var(--blue); border-radius: 6px; font-weight: 600; text-decoration: none; }
+  .links a:first-child { background: var(--blue); color: #fff; }
+  :focus-visible { outline: 3px solid #f0a020; outline-offset: 2px; }
+  pre { overflow-x: auto; padding: 1.2rem; border-radius: 8px; background: var(--ink); color: #fff; font-size: .9rem; }
+  footer { margin-top: 4rem; color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <p class="quote" lang="hi">“मेरी माँ के लिए यह फ़ॉर्म भर दो”</p>
+  <h1>Say it in Hindi or Tamil. It fills in the English form.</h1>
+  <p>SarvamVerse listens, fills in the website and shows you every detail. It submits only after you say yes.</p>
+  <div class="links">
+    <a href="https://github.com/TrinavS/SarvamVerse/tree/main/agent">Code and setup</a>
+    <a href="form/">See the demo form</a>
+  </div>
+  <!-- After recording, put demo.mp4 beside this file and replace the image with:
+       <video src="demo.mp4" controls poster="screenshot.png"></video> -->
+  <img src="screenshot.png" alt="The app in Hindi, asking for approval before submitting a filled registration form" width="1280" height="1000">
+
+  <h2>Built with three Sarvam models</h2>
+  <ul>
+    <li><strong>Saaras</strong> understands your speech.</li>
+    <li><strong>sarvam-105b</strong> decides which fields to fill and buttons to press.</li>
+    <li><strong>Bulbul</strong> speaks the replies.</li>
+  </ul>
+
+  <h2>You stay in control</h2>
+  <ul>
+    <li>Submitting a form always needs your approval, and an unclear answer never counts as yes.</li>
+    <li>The planning model sees labels such as <code>{{mother.dob}}</code>, not your saved details.</li>
+    <li>It won't fill in passwords, OTPs or card numbers.</li>
+  </ul>
+
+  <h2>Try it on your computer</h2>
+  <p>The agent controls a browser on your own machine, so it runs locally. You need Node 22.18 and a Sarvam API key.</p>
+<pre>git clone https://github.com/TrinavS/SarvamVerse.git
+cd SarvamVerse/agent
+npm install
+npx playwright install chromium
+cp .env.example .env   # add your key
+npm start</pre>
+  <footer>Made for the Sarvam Year-End Hackathon, December 2026.</footer>
+</main>
+</body>
+</html>

@@ -2,12 +2,13 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { before, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { askDocument } from "../src/legal/answer.ts";
+import { askDocument, unprovenNumbers } from "../src/legal/answer.ts";
 import { DocumentError, findQuote, Masker, readDocument, splitClauses, type LegalDocument } from "../src/legal/document.ts";
 import { draftText, extractValues } from "../src/legal/draft.ts";
 import { cleanValue, FORMS, missingFields } from "../src/legal/fields.ts";
 import { checkClaims } from "../src/legal/listen.ts";
 import { findSigns, looksLikeScam } from "../src/legal/scam.ts";
+import { findMentions, findParts } from "../src/legal/search.ts";
 import { fake } from "./fake-sarvam.ts";
 
 const POLICY = fileURLToPath(new URL("../samples/policy.pdf", import.meta.url));
@@ -71,17 +72,87 @@ test("scans need a yes before they are sent, and other files are refused", async
   assert.equal(await problem(Buffer.alloc(20 * 1024 * 1024 + 1), true), "size");
 });
 
-test("an answer without a real quote becomes 'not found', and hidden numbers stay hidden", async () => {
-  const invented = { meaning: "", found: true, answer: "Yes, tax is free.", sources: [{ clause: 4, quote: "All tax is free of charge" }] };
-  const real = { meaning: "", found: true, answer: "Call [HIDDEN-1].", sources: [{ clause: 1, quote: "Sunita Verma, mobile [HIDDEN-1]" }] };
-  const sarvam = fake({ document_answer: [invented, real] });
+const reply = (answer: string, ...quotes: string[]) =>
+  ({ meaning: "", found: quotes.length > 0, answer, sources: quotes.map((quote) => ({ clause: 0, quote })) });
+const search = (subject: string, ...words: string[]) => ({ question: `About ${subject}`, subject, words });
+const askWith = (sarvam: ReturnType<typeof fake>, document: LegalDocument, question: string, masker = new Masker()) =>
+  askDocument(sarvam.client, document, masker, question, "en-IN", [], signal);
+
+test("an answer without a real quote is not shown, and hidden numbers stay hidden", async () => {
+  const sarvam = fake({
+    document_answer: [reply("Yes, tax is free.", "All tax is free of charge"), reply(""), reply("Call [HIDDEN-1].", "Sunita Verma, mobile [HIDDEN-1]")],
+    document_search: [search("tax", "tax", "premium")],
+  });
   const masker = new Masker();
-  const ask = () => askDocument(sarvam.client, policy, masker, "My Aadhaar is 2345 6789 0123?", "en-IN", [], signal);
-  assert.deepEqual(await ask(), { found: false, text: "", sources: [] });
-  const answer = await ask();
+  assert.deepEqual(await askWith(sarvam, policy, "Is tax free? My Aadhaar is 2345 6789 0123", masker), { found: false, text: "", sources: [] });
+  const answer = await askWith(sarvam, policy, "Whose phone?", masker);
   assert.equal(answer.text, "Call 9000000001.");
   assert.match(answer.sources[0]!.quote, /9000000001/);
   assert.ok(sarvam.prompts.every((prompt) => !prompt.includes("9000000001") && !prompt.includes("6789")));
+});
+
+// A made-up report, long enough that only the matching parts are sent.
+const filler = Array.from({ length: 150 }, (_, i) =>
+  `Section ${i} describes how the company trains its staff, buys equipment and reports energy use to the public every year.`);
+filler[40] = "The 30 GW energy park in Khavda, Gujarat, is among the largest. Of this, 9.4 GW is already operational.";
+filler[110] = "A battery project of 1,126 MW at Khavda will use over 700 containers.";
+const report: LegalDocument = { name: "report", pages: 3, clauses: filler.map((text, i) => ({ id: i + 1, page: 1 + Math.floor(i / 50), text })) };
+
+test("the right parts of a long document are found, whatever the spelling", () => {
+  for (const words of [search("Khavda", "energy"), search("Khavada", "project"), search("Khawda", "company", "energy")]) {
+    const ids = findParts(report.clauses, words).map(({ id }) => id);
+    assert.ok(ids.includes(41) && ids.includes(111), `${words.subject}: ${ids}`);
+    assert.ok(ids.length <= 15);
+    assert.deepEqual(findMentions(report.clauses, words.subject).map(({ id }) => id), [41, 111]);
+  }
+  assert.deepEqual(findMentions(report.clauses, "Mars"), []);
+  assert.deepEqual(findMentions(report.clauses, "company"), [], "a word used everywhere says nothing");
+});
+
+test("a long document sends only the parts that matter, and tries it all before giving up", async () => {
+  const good = reply("The park is 30 GW and 9.4 GW already works.",
+    // Two real sentences with invented words between them.
+    "The 30 GW energy park in Khavda, Gujarat, is among the largest. Everyone there loves it very much. Of this, 9.4 GW is already operational.");
+  const first = fake({ document_search: [search("Khavda")], document_answer: [good] });
+  const answer = await askWith(first, report, "tell me about Khavda");
+  assert.ok(answer.found);
+  assert.deepEqual(answer.sources.map(({ clause }) => clause), [41, 41]);
+  assert.ok(!answer.sources.some(({ quote }) => quote.includes("loves")));
+  assert.ok(first.prompts[1]!.length < 4_000 && first.prompts[1]!.includes("[41]"));
+
+  const second = fake({ document_search: [search("Khavda")], document_answer: [reply(""), good] });
+  assert.ok((await askWith(second, report, "tell me about Khavda")).found);
+  assert.match(second.prompts[2]!, /Look again: \[41\], \[111\] name the subject/);
+  assert.match(second.prompts[2]!, /document's language: About Khavda/);
+  assert.ok(second.prompts[2]!.length < 5_000);
+
+  // Nothing names the subject, so the search may have missed it.
+  const missed = fake({ document_search: [search("Kutch", "energy")], document_answer: [reply(""), good] });
+  assert.ok((await askWith(missed, report, "tell me about Kutch")).found);
+  assert.ok(missed.prompts[2]!.length > 15_000);
+
+  // The quote is real but the number is not, so only the parts are shown.
+  const wrong = reply("The park is 45 GW.", "The 30 GW energy park in Khavda, Gujarat, is among the largest");
+  const third = await askWith(fake({ document_search: [search("Khavda")], document_answer: [wrong, wrong] }), report, "tell me about Khavda");
+  assert.equal(third.found, false);
+  assert.deepEqual(third.sources.map(({ clause }) => clause), [41, 111]);
+});
+
+test("an unproven number gets one correction, using the same parts", async () => {
+  const quote = "The 30 GW energy park in Khavda, Gujarat, is among the largest";
+  const sarvam = fake({ document_search: [search("Khavda")], document_answer: [reply("It is 30 GW, with 10 GW of storage.", quote), reply("It is 30 GW.", quote)] });
+  assert.equal((await askWith(sarvam, report, "tell me about Khavda")).text, "It is 30 GW.");
+  assert.match(sarvam.prompts[2]!, /did not prove: 10\./);
+  assert.ok(sarvam.prompts[2]!.length < 5_000);
+});
+
+test("numbers in an answer have to be in the document", () => {
+  assert.deepEqual(unprovenNumbers("₹50,000 for ५ years", "Rs 50000 a year, for five years"), []);
+  assert.deepEqual(unprovenNumbers("5 साल", "over the next \uFB01ve years"), [], "joined letters from a PDF");
+  assert.deepEqual(unprovenNumbers("5 years", "पाँच साल"), []);
+  assert.deepEqual(unprovenNumbers("No numbers", ""), []);
+  assert.deepEqual(unprovenNumbers("95%", "9.5%"), ["95"]);
+  assert.deepEqual(unprovenNumbers("8,100 crore units", "81 billion units"), ["8100"]);
 });
 
 const claim = (line: number, verdict: string, quote: string, note = "note", same_subject = true) =>
@@ -110,6 +181,16 @@ test("nobody is accused without the words on paper, and nothing unproven passes 
     [11, "contradicts"], [13, "contradicts"], [14, "not_written"], [17, "agrees"],
   ]);
   assert.deepEqual(unchecked, [12, 16]);
+});
+
+test("the second look at a claim gets only the closest parts", async () => {
+  const missed = { ...claim(1, "not_written", ""), meaning: "You can stop after one year and get all your money back", other_words: ["cancel", "surrender"] };
+  const found = claim(1, "contradicts", "If it is surrendered before that, nothing is payable");
+  const sarvam = fake({ claim_check: [{ claims: [missed] }, { claims: [found] }] });
+  const { checks } = await checkClaims(sarvam.client, policy, new Masker(), [{ id: 5, text: "x" }], [], "en-IN", signal);
+  assert.deepEqual(checks.map(({ line, verdict }) => [line, verdict]), [[5, "contradicts"]]);
+  assert.match(sarvam.prompts[1]!, /4\.2 The policy acquires/);
+  assert.doesNotMatch(sarvam.prompts[1]!, /3\.2 This policy does not cover/);
 });
 
 test("scam signs are heard in Hindi, Tamil, English and romanised Hindi", () => {

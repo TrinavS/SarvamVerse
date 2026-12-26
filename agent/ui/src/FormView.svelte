@@ -54,7 +54,7 @@
   <h2><label for="preview">{l.preview}</label></h2>
   <p class="reason">{l.previewNote}</p>
   <textarea id="preview" class="preview" bind:value={text}></textarea>
-  {#if form.kind !== "report"}<p>{guide.draftNote}{form.kind === "rent" && Number(form.values.months) > 11 ? ` ${guide.longLease}` : ""}</p>{/if}
+  {#if form.kind !== "report" && form.kind !== "confirm"}<p>{guide.draftNote}{form.kind === "rent" && Number(form.values.months) > 11 ? ` ${guide.longLease}` : ""}</p>{/if}
   <button type="button" class="yes" disabled={saving} onclick={() => { saving = true; desk.files = []; send({ type: "form-save", text }); setTimeout(() => { saving = false; }, 60_000); }}>{saving ? l.saving : l.save}</button>
 {/if}
 {#if desk.files.length}

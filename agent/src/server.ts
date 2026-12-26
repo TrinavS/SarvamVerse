@@ -15,7 +15,8 @@ import { sarvamPlanner } from "./planner.ts";
 import { sarvamRequestCheck } from "./request.ts";
 import type { Profile } from "./profile.ts";
 import { LegalDesk } from "./legal/desk.ts";
-import { MAX_FILE_BYTES } from "./legal/document.ts";
+import { DocumentError, MAX_FILE_BYTES, readDocument } from "./legal/document.ts";
+import { ARRIVALS } from "./legal/notice-kinds.ts";
 import { FORM_KINDS } from "./legal/fields.ts";
 import { TABS, VERSION, type FromUi, type Stats, type Tab, type ToUi } from "./protocol.ts";
 import { openReceipt, type Receipt } from "./receipt.ts";
@@ -64,10 +65,11 @@ export async function startServer(options: ServerOptions) {
       const video = request.headers.host === host && hasToken(request, token) ? session?.video : null;
       if (video) return sendVideo(request, response, video);
     }
-    if (path === "/document" && request.method === "POST") {
-      const desk = isTrusted(request, host, token) ? session?.desk : null;
-      if (!desk) return void response.writeHead(403, HEADERS).end();
-      return receiveDocument(request, response, desk);
+    if (["/document", "/notes", "/notice", "/case"].includes(path) && request.method === "POST") {
+      const current = isTrusted(request, host, token) ? session : null;
+      if (!current) return void response.writeHead(403, HEADERS).end();
+      if (path === "/notes") return receiveNotes(request, response, current.client);
+      return path === "/document" ? receiveDocument(request, response, current.desk) : receiveEvidence(path, request, response, current.desk);
     }
     const file = path === "/" ? "index.html" : path.slice(1);
     const known = request.headers.host === host && /^(index\.html|assets\/[\w-]+(\.[\w-]+)*)$/.test(file);
@@ -132,17 +134,31 @@ function isTrusted(request: IncomingMessage, host: string, token: string): boole
   return request.headers.host === host && request.headers.origin === `http://${host}` && hasToken(request, token);
 }
 
-async function receiveDocument(request: IncomingMessage, response: ServerResponse, desk: LegalDesk) {
+async function readUpload(request: IncomingMessage): Promise<Buffer> {
   const chunks: Buffer[] = [];
   let size = 0;
+  for await (const chunk of request as AsyncIterable<Buffer>) {
+    size += chunk.length;
+    // Keep one byte too many, so the reader reports the file as too large.
+    if (size <= MAX_FILE_BYTES + chunk.length) chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
+}
+
+/** Turns a typed PDF into text for the notes box. It is read on this computer and never uploaded. */
+async function receiveNotes(request: IncomingMessage, response: ServerResponse, client: SarvamClient) {
+  const text = await readUpload(request)
+    .then((data) => readDocument(data, "notes", { client, allowUpload: false, signal: AbortSignal.timeout(30_000) }))
+    .then(({ clauses }) => clauses.map((clause) => clause.text).join("\n"), () => null);
+  if (response.destroyed) return;
+  response.writeHead(text === null ? 422 : 200, { ...HEADERS, "Content-Type": "text/plain; charset=utf-8" }).end(text ?? "");
+}
+
+async function receiveDocument(request: IncomingMessage, response: ServerResponse, desk: LegalDesk) {
   try {
-    for await (const chunk of request as AsyncIterable<Buffer>) {
-      size += chunk.length;
-      // Keep one byte too many, so the reader reports the file as too large.
-      if (size <= MAX_FILE_BYTES + chunk.length) chunks.push(chunk);
-    }
+    const data = await readUpload(request);
     const query = new URL(request.url ?? "/", "http://localhost").searchParams;
-    await desk.open(Buffer.concat(chunks), query.get("name") ?? "", query.get("send") === "yes");
+    await desk.open(data, query.get("name") ?? "", query.get("send") === "yes");
     response.writeHead(204, HEADERS).end();
   } catch (error) {
     if (!response.destroyed) {
@@ -150,6 +166,20 @@ async function receiveDocument(request: IncomingMessage, response: ServerRespons
         .end(error instanceof Error ? error.message.split("\n")[0] : "The document could not be read");
     }
   }
+}
+
+/** A notice, or a file for a case. A problem the user can fix is sent back as its name. */
+async function receiveEvidence(path: string, request: IncomingMessage, response: ServerResponse, desk: LegalDesk) {
+  const query = new URL(request.url ?? "/", "http://localhost").searchParams;
+  const [name, send] = [query.get("name") ?? "", query.get("send")];
+  const arrived = ARRIVALS.find((way) => way === query.get("arrived"));
+  const problem = await (async () => {
+    const data = await readUpload(request);
+    if (path === "/case") await desk.addToCase(data, name, send === "yes" || send === "skip" ? send : "no");
+    else if (arrived) await desk.openNotice(data, name, send === "yes", arrived);
+  })().then(() => null, (error: unknown) => (error instanceof DocumentError ? error.problem : "failed"));
+  if (response.destroyed) return;
+  response.writeHead(problem ? 422 : 204, { ...HEADERS, "Content-Type": "text/plain" }).end(problem ?? undefined);
 }
 
 /** Supports ranges, which browsers need for skipping through a video. */
@@ -171,8 +201,8 @@ async function sendVideo(request: IncomingMessage, response: ServerResponse, fil
 class Session {
   private readonly ws: WebSocket;
   private readonly options: ServerOptions;
-  private readonly client: SarvamClient;
-  private settings: { readBack: boolean; showWindow: boolean; site: string; language: string };
+  readonly client: SarvamClient;
+  private settings: Omit<Extract<FromUi, { type: "settings" }>, "type">;
   private stats: Stats = emptyStats();
   private task: { cancel: AbortController; link: VoiceLink; language: string } | null = null;
   private running: Promise<void> = Promise.resolve();
@@ -194,7 +224,7 @@ class Session {
     this.ws = ws;
     this.options = options;
     this.desktop = options.desktop ?? new GnomeDesktop();
-    this.settings = { readBack: false, showWindow: false, site: options.site, language: "hi-IN" };
+    this.settings = { readBack: false, showWindow: false, site: options.site, language: "hi-IN", notes: "" };
     this.client = new SarvamClient(options.apiKey, (call) => this.count(call), options.fetchFn);
     this.desk = new LegalDesk({
       client: this.client, apiKey: options.apiKey, liveUrl: options.liveUrl, folder: options.legalFolder, desktop: this.desktop,
@@ -231,12 +261,12 @@ class Session {
     switch (message.type) {
       case "settings":
         this.settings = {
-          readBack: message.readBack, showWindow: message.showWindow, language: message.language, site: message.site.trim() || this.options.site,
+          readBack: message.readBack, showWindow: message.showWindow, language: message.language, notes: message.notes, site: message.site.trim() || this.options.site,
         };
         return;
       case "script":
         if (message.yes !== null) this.speech.abort();
-        this.task?.link.editScript(message.id, message.sentences, message.yes);
+        this.task?.link.editScript(message.id, { sentences: message.sentences, labels: message.labels }, message.yes);
         return;
       case "show-video":
         if (this.video) await this.desktop.launch("nautilus", ["--select", this.video]);
@@ -258,6 +288,17 @@ class Session {
       case "form-save": return this.desk.save(message.text);
       case "form-close": return this.desk.closeForm();
       case "show-saved": return this.desk.showSaved();
+      case "find-traps": return this.desk.findTraps();
+      case "find-deadlines": return this.desk.findDeadlines();
+      case "deadline-date": return this.desk.setDeadline(message.of, message.id, message.date);
+      case "save-deadlines": return this.desk.saveDeadlines(message.of);
+      case "confirm-start": return this.desk.startConfirm(message.picks, message.language);
+      case "forget-notice": return this.desk.forgetNotice();
+      case "case-open": return this.desk.openCase();
+      case "case-close": return this.desk.closeCase();
+      case "case-remove": return this.desk.removeFromCase(message.id);
+      case "case-build": return this.desk.buildCase(message.story);
+      case "case-save": return this.desk.saveCase(message.name, message.story, message.events, message.language);
       case "cancel":
         this.desk.stop();
         this.listening?.abort();
@@ -352,10 +393,10 @@ class Session {
         makeVideo: async () => {
           this.video = await makeVideo({
             client: this.client, browser: this.browser!, instruction, language, profile: this.options.profile,
-            signal: cancel.signal, folder: this.options.videoFolder,
+            signal: cancel.signal, folder: this.options.videoFolder, notes: this.settings.notes,
             onStage: (stage) => { this.send({ type: "stage", stage }); this.look(); },
             approve: (request) => untilStopped(link.approve(request), cancel.signal),
-            review: (lines) => untilStopped(link.review(lines), cancel.signal),
+            review: (review) => untilStopped(link.review(review), cancel.signal),
           });
           return this.video;
         },
@@ -483,12 +524,14 @@ export function parseMessage(raw: string): FromUi | null {
   const text = (key: string) => typeof data[key] === "string";
   const id = (value: unknown) => Number.isInteger(value);
   const reply = data.replyTo === null || id(data.replyTo);
+  const of = data.of === "document" || data.of === "notice";
+  const written = data.language === "en" || data.language === "hi";
   const valid =
-    data.type === "settings" ? typeof data.readBack === "boolean" && typeof data.showWindow === "boolean" && text("site") && text("language")
+    data.type === "settings" ? typeof data.readBack === "boolean" && typeof data.showWindow === "boolean" && text("site") && text("language") && text("notes") && (data.notes as string).length <= 20_000
     : data.type === "audio" ? text("data") && reply
     : data.type === "text" ? text("text") && reply
     : data.type === "script" ? id(data.id) && (data.yes === null || typeof data.yes === "boolean") &&
-      Array.isArray(data.sentences) && data.sentences.every((line) => typeof line === "string" && line.length <= 1000)
+      [data.sentences, data.labels].every((list) => Array.isArray(list) && list.every((line) => typeof line === "string" && line.length <= 1000))
     : data.type === "approve" ? id(data.id) && typeof data.yes === "boolean"
     : data.type === "tab" ? TABS.some((tab) => tab === data.tab)
     : data.type === "live-stop" ? typeof data.speak === "boolean"
@@ -496,6 +539,13 @@ export function parseMessage(raw: string): FromUi | null {
     : data.type === "form-language" ? data.language === "en" || data.language === "hi"
     : data.type === "form-set" ? text("key") && text("value")
     : data.type === "form-save" ? text("text") && (data.text as string).length <= 40_000
-    : ["forget-document", "live-start", "form-close", "show-saved"].includes(data.type as string) || data.type === "cancel" || data.type === "receipt" || data.type === "show-video";
+    : data.type === "deadline-date" ? of && id(data.id) && text("date")
+    : data.type === "save-deadlines" ? of
+    : data.type === "confirm-start" ? Array.isArray(data.picks) && data.picks.every(id) && written
+    : data.type === "case-remove" ? id(data.id)
+    : data.type === "case-build" ? text("story")
+    : data.type === "case-save" ? text("name") && text("story") && written && Array.isArray(data.events) && data.events.length <= 200 && data.events.every((event) =>
+      typeof event === "object" && event !== null && id(event.source) && [event.date, event.what, event.quote].every((value) => typeof value === "string" && value.length <= 2_000))
+    : ["find-traps", "find-deadlines", "forget-notice", "case-open", "case-close", "forget-document", "live-start", "form-close", "show-saved"].includes(data.type as string) || data.type === "cancel" || data.type === "receipt" || data.type === "show-video";
   return valid ? (data as unknown as FromUi) : null;
 }

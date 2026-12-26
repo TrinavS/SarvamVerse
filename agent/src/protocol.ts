@@ -1,13 +1,17 @@
 import type { Approval, Step, TaskResult } from "./agent.ts";
 import type { Answer, KeyPoint } from "./legal/answer.ts";
+import type { CaseEvent, CaseState } from "./legal/casefile.ts";
+import type { Deadline } from "./legal/deadlines.ts";
 import type { DocumentProblem, LegalDocument } from "./legal/document.ts";
-import type { DocLanguage, FormKind, Values } from "./legal/fields.ts";
+import type { DocLanguage, FormKind, StartKind, Values } from "./legal/fields.ts";
 import type { ClaimCheck, Line } from "./legal/listen.ts";
+import type { NoticeCheck } from "./legal/notice.ts";
 import type { Sign } from "./legal/scam.ts";
-import type { ScriptLine, VideoStage } from "./video.ts";
+import type { TrapResult } from "./legal/traps.ts";
+import type { Review, VideoStage } from "./video.ts";
 
 /** Messages between the local page and the runtime. Change VERSION if a shape changes. */
-export const VERSION = 4;
+export const VERSION = 6;
 
 export const TABS = ["home", "document", "listen", "scam", "draft", "tasks"] as const;
 export type Tab = (typeof TABS)[number];
@@ -24,13 +28,13 @@ export interface FormState {
 }
 
 export type FromUi =
-  | { type: "settings"; readBack: boolean; showWindow: boolean; site: string; language: string }
+  | { type: "settings"; readBack: boolean; showWindow: boolean; site: string; language: string; notes: string }
   /** replyTo is the question being answered, or null to start a new task. */
   | { type: "audio"; data: string; replyTo: number | null }
   | { type: "text"; text: string; replyTo: number | null }
   | { type: "approve"; id: number; yes: boolean }
   /** Edited sentences for the video. Null for yes means the user is still typing. */
-  | { type: "script"; id: number; sentences: string[]; yes: boolean | null }
+  | { type: "script"; id: number; sentences: string[]; labels: string[]; yes: boolean | null }
   /** Show the finished video in the file manager. */
   | { type: "show-video" }
   /** Save the last approved form and open it in the text editor. */
@@ -41,12 +45,24 @@ export type FromUi =
   /** Sound follows as binary messages. */
   | { type: "live-start" }
   | { type: "live-stop"; speak: boolean }
-  | { type: "form-start"; form: FormKind; language: DocLanguage }
+  | { type: "form-start"; form: StartKind; language: DocLanguage }
   | { type: "form-language"; language: DocLanguage }
   | { type: "form-set"; key: string; value: string }
   | { type: "form-save"; text: string }
   | { type: "form-close" }
   | { type: "show-saved" }
+  | { type: "find-traps" }
+  | { type: "find-deadlines" }
+  | { type: "deadline-date"; of: "document" | "notice"; id: number; date: string }
+  | { type: "save-deadlines"; of: "document" | "notice" }
+  /** The findings to put in a letter, by position. */
+  | { type: "confirm-start"; picks: number[]; language: DocLanguage }
+  | { type: "forget-notice" }
+  | { type: "case-open" }
+  | { type: "case-close" }
+  | { type: "case-remove"; id: number }
+  | { type: "case-build"; story: string }
+  | { type: "case-save"; name: string; story: string; events: CaseEvent[]; language: DocLanguage }
   | { type: "cancel" };
 
 export interface Stats {
@@ -67,7 +83,7 @@ export type ToUi =
   | { type: "view"; image: string }
   | ({ type: "approval"; id: number } & Approval)
   | { type: "question"; id: number; text: string }
-  | { type: "script"; id: number; lines: ScriptLine[] }
+  | ({ type: "script"; id: number } & Review)
   | { type: "stage"; stage: VideoStage }
   /** The pending approval or question was answered. */
   | { type: "answered"; id: number }
@@ -92,4 +108,12 @@ export type ToUi =
   | { type: "live-error"; text: string }
   | { type: "scam"; level: "none" | "watch" | "alert"; signs: Sign[] }
   | { type: "form"; form: FormState | null }
-  | { type: "saved"; files: string[] };
+  | { type: "saved"; what: "form" | "reminders" | "case"; files: string[] }
+  /** Null means the check failed. */
+  | { type: "traps"; result: TrapResult | null }
+  | { type: "deadlines"; of: "document" | "notice"; deadlines: Deadline[] | null; /** Dates that weren't explained, or null if that hasn't changed. */ unread: number | null }
+  | { type: "findings"; findings: ClaimCheck[] }
+  | { type: "notice-open"; name: string | null }
+  | { type: "notice-check"; check: NoticeCheck | null }
+  | { type: "case"; state: CaseState | null }
+  | { type: "case-failed" };

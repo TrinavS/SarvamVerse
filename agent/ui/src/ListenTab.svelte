@@ -1,9 +1,14 @@
 <script lang="ts">
   import type { Desk } from "./desk.svelte.ts";
   import type { LegalText } from "./legal-text.ts";
+  import type { FromUi } from "../../src/protocol.ts";
+  import { toolText } from "./tools-text.ts";
   import { GUIDANCE } from "../../src/legal/guidance.ts";
 
-  let { desk, l, language }: { desk: Desk; l: LegalText; language: string } = $props();
+  let { desk, l, language, send }: { desk: Desk; l: LegalText; language: string; send: (message: FromUi) => void } = $props();
+  const w = $derived(toolText(language));
+  let picks = $state<number[]>([]);
+  $effect(() => { void desk.findings; picks = []; });
   const count = (verdict: string) => desk.lines.reduce((sum, { checks }) => sum + checks.filter((check) => check.verdict === verdict).length, 0);
   const guide = $derived(GUIDANCE[language]!);
 </script>
@@ -13,6 +18,16 @@
 
 {#if desk.liveError}<p class="notice" role="alert">{l.lost}</p>{/if}
 {#if desk.summary}<div class="card"><h2>{desk.summary}</h2></div>{/if}
+{#if desk.findings.length}
+  <div class="card">
+    <h2>{w.write}</h2>
+    <p>{w.writeNote}</p>
+    {#each desk.findings as finding, i}
+      <label class="switch"><input type="checkbox" value={i} bind:group={picks} /><span>{finding.claim} <span class="reason">({l[finding.verdict]})</span></span></label>
+    {/each}
+    <div class="choices"><button type="button" class="yes" disabled={!picks.length} onclick={() => send({ type: "confirm-start", picks: [...picks], language: language === "hi-IN" ? "hi" : "en" })}>{w.writeButton}</button></div>
+  </div>
+{/if}
 {#if desk.document && desk.lines.length}
   <p class="tally"><span class="red">{l.contradicts}: {count("contradicts")}</span><span class="amber">{l.not_written}: {count("not_written")}</span><span class="green">{l.agrees}: {count("agrees")}</span></p>
 {/if}

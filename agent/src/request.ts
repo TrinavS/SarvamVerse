@@ -44,7 +44,7 @@ export function sarvamRequestCheck(client: SarvamClient): CheckRequest {
   };
 }
 
-export const ROUTES = ["document", "listen", "scam", "report", "rent", "deposit", "consumer", "other"] as const;
+export const ROUTES = ["document", "listen", "scam", "report", "rent", "deposit", "consumer", "notice", "case", "other"] as const;
 export type RouteKind = (typeof ROUTES)[number];
 
 const ROUTE_SYSTEM = `You send a person's request to the right part of an app. Reply with JSON.
@@ -56,6 +56,8 @@ kind:
 - rent: they want a rent agreement written
 - deposit: they want a letter asking a landlord to return a deposit
 - consumer: they want a complaint letter to a company or shop
+- notice: they received a notice, summons or letter from the police, a court, the tax office or a bank
+- case: they want to put together evidence, a timeline or a file for a dispute
 - other: anything else, such as filling a web form, a search, a sum, a note or a video`;
 
 /** Used on the home and writing screens, where the words alone decide what to open. */

@@ -23,11 +23,17 @@ export function receiptText({ site, summary, values, time }: Receipt): string {
   ].join("\n");
 }
 
-/** Saves the receipt privately and opens it in the desktop's text editor. */
-export async function openReceipt(receipt: Receipt): Promise<string> {
-  await mkdir(RECEIPTS, { recursive: true, mode: 0o700 });
-  const file = join(RECEIPTS, `receipt-${receipt.time.toISOString().replace(/[:.]/g, "-")}.txt`);
+/** Saves a receipt as a plain text file in the given folder and returns its path. */
+export async function saveReceipt(receipt: Receipt, folder = RECEIPTS): Promise<string> {
+  await mkdir(folder, { recursive: true, mode: 0o700 });
+  const file = join(folder, `receipt-${receipt.time.toISOString().replace(/[:.]/g, "-")}.txt`);
   await writeFile(file, receiptText(receipt), { mode: 0o600 });
+  return file;
+}
+
+/** Saves the receipt privately and opens it in the desktop's text editor (local desktop only). */
+export async function openReceipt(receipt: Receipt): Promise<string> {
+  const file = await saveReceipt(receipt);
   await new Promise<void>((resolve, reject) => {
     const editor = spawn("gnome-text-editor", ["--new-window", file], { detached: true, stdio: "ignore" });
     editor.once("spawn", () => { editor.unref(); resolve(); });
@@ -35,3 +41,4 @@ export async function openReceipt(receipt: Receipt): Promise<string> {
   });
   return file;
 }
+

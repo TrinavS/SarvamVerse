@@ -17,7 +17,13 @@ import type { TrapResult } from "./legal/traps.ts";
 import type { Review, VideoStage } from "./video.ts";
 
 /** Messages between the local page and the runtime. Change VERSION if a shape changes. */
-export const VERSION = 7;
+export const VERSION = 8;
+
+/** A generated file the visitor can download from their own session. */
+export interface SavedFile {
+  id: string;
+  name: string;
+}
 
 export const TABS = ["home", "problem", "law", "document", "listen", "scam", "draft", "tasks"] as const;
 export type Tab = (typeof TABS)[number];
@@ -49,9 +55,9 @@ export type FromUi =
   | { type: "approve"; id: number; yes: boolean }
   /** Edited sentences for the video. Null for yes means the user is still typing. */
   | { type: "script"; id: number; sentences: string[]; labels: string[]; yes: boolean | null }
-  /** Show the finished video in the file manager. */
+  /** Kept for older pages; has no desktop effect. */
   | { type: "show-video" }
-  /** Save the last approved form and open it in the text editor. */
+  /** Save the last approved receipt as a downloadable file. */
   | { type: "receipt" }
   /** The tab decides what the user's words are for. */
   | { type: "tab"; tab: Tab }
@@ -96,7 +102,7 @@ export interface Stats {
 }
 
 export type ToUi =
-  | { type: "ready"; version: number; site: string }
+  | { type: "ready"; version: number; site: string; desktop: boolean }
   /** The agent moved to a desktop app, so there is no website picture. */
   | { type: "view-closed" }
   | { type: "transcript"; text: string; language: string }
@@ -113,8 +119,8 @@ export type ToUi =
   | { type: "speech"; audio: string }
   | { type: "notice"; text: string }
   | ({ type: "stats" } & Stats)
-  | { type: "result"; status: TaskResult["status"]; summary: string; receipt: boolean; video: string | null }
-  | { type: "receipt-saved"; file: string }
+  | { type: "result"; status: TaskResult["status"]; summary: string; receipt: boolean; video: SavedFile | null }
+  | { type: "receipt-saved"; file: SavedFile }
   /** The user's words opened another tab. */
   | { type: "tab"; tab: Tab }
   | { type: "thinking" }
@@ -131,7 +137,7 @@ export type ToUi =
   | { type: "live-error"; text: string }
   | { type: "scam"; level: "none" | "watch" | "alert"; signs: Sign[] }
   | { type: "form"; form: FormState | null }
-  | { type: "saved"; what: "form" | "reminders" | "case" | "problem"; files: string[] }
+  | { type: "saved"; what: "form" | "reminders" | "case" | "problem"; files: SavedFile[] }
   /** Null means the check failed. */
   | { type: "traps"; result: TrapResult | null }
   /** Null means the check failed. */

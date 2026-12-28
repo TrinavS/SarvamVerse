@@ -1,5 +1,6 @@
 import { chromium, type Browser, type BrowserContext, type ElementHandle, type Page } from "playwright";
 import type { Action } from "./actions.ts";
+import { isBlockedHostname, isPublicWebsiteHost } from "./netguard.ts";
 import type { Surface } from "./surface.ts";
 import { isAllowedUrl, isSensitive } from "./safety.ts";
 
@@ -79,7 +80,7 @@ export class AgentBrowser implements Surface {
     this.allowedHosts = allowedHosts;
   }
 
-  static async open(startUrl: string, options: { headless?: boolean; allowedHosts?: string[] } = {}) {
+  static async open(startUrl: string, options: { headless?: boolean; allowedHosts?: string[]; publicOnly?: boolean } = {}) {
     const hosts = new Set([new URL(startUrl).host, ...(options.allowedHosts ?? [])]);
     const headless = options.headless ?? false;
     const browser = await chromium.launch({ headless, args: launchArgs(headless) });
@@ -87,7 +88,7 @@ export class AgentBrowser implements Surface {
       const context = await browser.newContext({ serviceWorkers: "block" });
       const page = await context.newPage();
       const self = new AgentBrowser(browser, page, hosts);
-      await self.guard(context);
+      await self.guard(context, options.publicOnly === true);
       await page.goto(startUrl, { waitUntil: "domcontentloaded" });
       return self;
     } catch (error) {
@@ -105,9 +106,20 @@ export class AgentBrowser implements Surface {
   }
 
   /** Second line of defence, below the risk rules: blocks navigation the page starts itself. */
-  private async guard(context: BrowserContext) {
+  private async guard(context: BrowserContext, publicOnly: boolean) {
     await context.route("**/*", async (route) => {
       const request = route.request();
+      const address = request.url();
+      // A public page must not be able to reach loopback, LAN, metadata or file URLs.
+      if (publicOnly && /^https?:/i.test(address)) {
+        const host = new URL(address).hostname;
+        if (isBlockedHostname(host) || !(await isPublicWebsiteHost(host))) {
+          this.notices.push("Blocked a request to a private address");
+          return route.abort();
+        }
+      } else if (publicOnly && !/^(?:data|blob|about):/i.test(address)) {
+        return route.abort();
+      }
       if (!request.isNavigationRequest()) return route.continue();
       let main = true;
       try {
@@ -116,7 +128,7 @@ export class AgentBrowser implements Surface {
         // The frame isn't ready for a brand new tab. Treat it as a main frame.
       }
       if (!main) return route.continue();
-      if (!isAllowedUrl(request.url(), this.allowedHosts)) {
+      if (!isAllowedUrl(address, this.allowedHosts)) {
         this.notices.push("Blocked a move to another website");
         return route.abort();
       }

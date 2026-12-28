@@ -48,6 +48,8 @@ export interface DeskOptions {
   /** For court judgments. Without it they are not searched. */
   kanoonToken?: string;
   fetchFn?: typeof fetch;
+  /** Longest a single live-listening session may run. */
+  liveMaxMs?: number;
 }
 
 interface Live {
@@ -122,6 +124,7 @@ export class LegalDesk {
   private checks = new AbortController();
   private notice: { document: LegalDocument; masker: Masker; cancel: AbortController } | null = null;
   private case: { file: CaseFile; masker: Masker; cancel: AbortController } | null = null;
+  /** Kept only for the in-memory form flow; downloads use the server's file registry. */
   private saved: string | null = null;
   private lawQuestion = "";
   private problem: { story: string; facts: Facts; masker: Masker } | null = null;
@@ -593,7 +596,7 @@ export class LegalDesk {
     const live: Live = (this.live = {
       transcript, cancel, lines: [], checked: 0, comparing: null, judging: null, judgedAt: 0,
       signs: new Set(), alerted: false, findings: [], unchecked: 0,
-      timer: setTimeout(() => void this.stopLive(true), MAX_LIVE_MS),
+      timer: setTimeout(() => void this.stopLive(true), this.options.liveMaxMs ?? MAX_LIVE_MS),
     });
     send({ type: "live", state: "starting" });
     try {
@@ -773,7 +776,6 @@ export class LegalDesk {
     this.options.send({ type: "saved", what: "form", files });
   }
 
-  async showSaved(): Promise<void> {
-    if (this.saved) await this.options.desktop.launch("nautilus", ["--select", this.saved]);
-  }
+  /** Files are offered as downloads by the page; nothing is opened on the host. */
+  async showSaved(): Promise<void> {}
 }

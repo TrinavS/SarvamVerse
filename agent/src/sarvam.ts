@@ -36,11 +36,19 @@ export class SarvamClient {
   private readonly apiKey: string;
   private readonly onCall: (stats: CallStats) => void;
   private readonly fetchFn: typeof fetch;
+  /** Runs before a billable request. May throw to stop it. */
+  private readonly beforeCall: (kind: CallStats["kind"]) => void;
 
-  constructor(apiKey: string, onCall: (stats: CallStats) => void = () => {}, fetchFn: typeof fetch = fetch) {
+  constructor(
+    apiKey: string,
+    onCall: (stats: CallStats) => void = () => {},
+    fetchFn: typeof fetch = fetch,
+    beforeCall: (kind: CallStats["kind"]) => void = () => {},
+  ) {
     this.apiKey = apiKey;
     this.onCall = onCall;
     this.fetchFn = fetchFn;
+    this.beforeCall = beforeCall;
   }
 
   /** Returns the reply text, which the API is asked to shape to the schema. */
@@ -67,6 +75,7 @@ export class SarvamClient {
     effort: Effort,
     signal?: AbortSignal,
   ): Promise<string | null> {
+    this.beforeCall("chat");
     const { data, ms } = await this.post<ChatResponse>("/v2/chat/completions", () => ({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -93,6 +102,7 @@ export class SarvamClient {
 
   /** For clips of up to 30 seconds. Pass "unknown" to detect the language. */
   async transcribe(audio: Blob, filename: string, language = "unknown", signal?: AbortSignal) {
+    this.beforeCall("speech-to-text");
     const { data, ms } = await this.post<{ transcript?: string; language_code?: string | null }>(
       "/speech-to-text",
       () => {
@@ -111,6 +121,7 @@ export class SarvamClient {
 
   /** Returns MP3 audio. */
   async speak(text: string, language: string, signal?: AbortSignal): Promise<Buffer> {
+    this.beforeCall("text-to-speech");
     const { data, ms } = await this.post<{ audios?: string[] }>("/text-to-speech", () => ({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -129,6 +140,7 @@ export class SarvamClient {
 
   /** Reads a scan, photo or Word file. Returns the text of each page. */
   async readDocument(file: Blob, filename: string, signal?: AbortSignal): Promise<string[]> {
+    this.beforeCall("document");
     const started = performance.now();
     const { data: job } = await this.post<{ job_id: string }>("/doc-ai/v1/job/parse", () => {
       const body = new FormData();

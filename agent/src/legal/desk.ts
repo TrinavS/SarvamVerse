@@ -6,6 +6,12 @@ import { sarvamRouter } from "../request.ts";
 import type { SarvamClient } from "../sarvam.ts";
 import { askDocument, keyPoints, type Source } from "./answer.ts";
 import { CaseFile, type CaseEvent } from "./casefile.ts";
+import { compareDocuments } from "./compare.ts";
+import { searchJudgments } from "./judgments.ts";
+import { findMissing } from "./protections.ts";
+import { readProblem } from "./problem.ts";
+import { research, section } from "./research.ts";
+import { plan, type Facts } from "./routes.ts";
 import { calendar, findDeadlines, setDate, type Deadline, type DeadlineResult } from "./deadlines.ts";
 import { DocumentError, Masker, readDocument, type Clause, type LegalDocument } from "./document.ts";
 import { draftText, extractValues, type ConfirmPoint } from "./draft.ts";
@@ -15,7 +21,7 @@ import { GUIDANCE } from "./guidance.ts";
 import { checkClaims, LiveTranscript, type ClaimCheck, type Line } from "./listen.ts";
 import { checkNotice } from "./notice.ts";
 import type { Arrival } from "./notice-kinds.ts";
-import { todayIso } from "./numbers.ts";
+import { readDate, todayIso } from "./numbers.ts";
 import { findSigns, judgeScam, looksLikeScam, SIGNS, type Sign } from "./scam.ts";
 import { findParts } from "./search.ts";
 import { findTraps } from "./traps.ts";
@@ -39,6 +45,9 @@ export interface DeskOptions {
   say(text: string, language: string): void;
   /** The language of the page. */
   language(): string;
+  /** For court judgments. Without it they are not searched. */
+  kanoonToken?: string;
+  fetchFn?: typeof fetch;
 }
 
 interface Live {
@@ -66,6 +75,7 @@ const SAY = {
     unchecked: (n: number) => `${n} बातों का मिलान नहीं हो पाया।`,
     sum: (result: string) => `दस्तावेज़ के नियम से हिसाब: ${result}`, noSum: "इसका पक्का हिसाब नहीं लगा पाए, लेकिन नियम यहाँ लिखा है।", added: "आपके बयान में जोड़ दिया।",
     noticeStrong: "सावधान। इस नोटिस में धोखाधड़ी के पक्के संकेत हैं। पैसे मत दीजिए और कोई कोड मत बताइए। पहले दफ़्तर से खुद पता कीजिए।", noticeUnknown: "यह नोटिस असली है या नहीं, मैं नहीं बता सकता। इसे अनदेखा मत कीजिए। दफ़्तर से पता कीजिए।",
+    noLaw: "इस सवाल का पक्का जवाब रखे हुए कानूनों में नहीं मिला।", planReady: "आगे क्या करना है, स्क्रीन पर लिख दिया है।",
     clean: "कोई अलग बात नहीं मिली। साइन करने से पहले दस्तावेज़ खुद भी पढ़िए।",
   },
   "ta-IN": {
@@ -75,6 +85,7 @@ const SAY = {
     unchecked: (n: number) => `${n} விஷயங்களை ஒப்பிட முடியவில்லை.`,
     sum: (result: string) => `ஆவணத்தின் விதிப்படி கணக்கு: ${result}`, noSum: "உறுதியாகக் கணக்கிட முடியவில்லை. ஆனால் விதி இங்கே உள்ளது.", added: "உங்கள் கூற்றில் சேர்க்கப்பட்டது.",
     noticeStrong: "எச்சரிக்கை. இந்த அறிவிப்பில் வலுவான மோசடி அறிகுறிகள் உள்ளன. பணம் செலுத்தாதீர்கள். முதலில் அலுவலகத்தில் நீங்களே விசாரியுங்கள்.", noticeUnknown: "இந்த அறிவிப்பு உண்மையா என்று சொல்ல முடியாது. இதைப் புறக்கணிக்காதீர்கள். அலுவலகத்தில் விசாரியுங்கள்.",
+    noLaw: "சேமித்துள்ள சட்டங்களில் இதற்கு உறுதியான பதில் கிடைக்கவில்லை.", planReady: "அடுத்து என்ன செய்வது என்று திரையில் எழுதியுள்ளேன்.",
     clean: "வேறுபாடு எதுவும் கிடைக்கவில்லை. கையெழுத்திடும் முன் ஆவணத்தை நீங்களும் படியுங்கள்.",
   },
   "en-IN": {
@@ -85,6 +96,7 @@ const SAY = {
     unchecked: (n: number) => `${n} ${n === 1 ? "thing" : "things"} couldn't be checked.`,
     sum: (result: string) => `By the document's rule: ${result}`, noSum: "I couldn't work this out for certain, but the rule is written here.", added: "Added to your account.",
     noticeStrong: "Be careful. This notice has strong warning signs of fraud. Don't pay or share any code. Check with the office yourself first.", noticeUnknown: "I can't tell if this notice is real. Don't ignore it. Check with the office.",
+    noLaw: "I couldn't prove an answer from the Acts I have.", planReady: "I have put the next steps on the screen.",
     clean: "No differences were found. Read the document yourself before signing.",
   },
 };
@@ -111,6 +123,8 @@ export class LegalDesk {
   private notice: { document: LegalDocument; masker: Masker; cancel: AbortController } | null = null;
   private case: { file: CaseFile; masker: Masker; cancel: AbortController } | null = null;
   private saved: string | null = null;
+  private lawQuestion = "";
+  private problem: { story: string; facts: Facts; masker: Masker } | null = null;
 
   constructor(options: DeskOptions) {
     this.options = options;
@@ -124,6 +138,8 @@ export class LegalDesk {
     const { signal } = this.restart();
     if (this.form && this.tabOf(this.form.kind) === tab) await this.fillForm(text, signal);
     else if (tab === "draft" && this.case) this.tellCase(text);
+    else if (tab === "law") await this.askLaw(text, language, signal);
+    else if (tab === "problem") await this.tellProblem(text, signal);
     else if (tab === "document" || tab === "listen") await this.answer(text, language, signal);
     else if (tab === "scam") await this.describeCall(text, signal);
     else {
@@ -204,6 +220,12 @@ export class LegalDesk {
       send({ type: "tab", tab: kind });
       // Listening needs the user's own tick first, so it is never started by voice.
       if (kind === "document") await this.answer(text, language, signal);
+    } else if (kind === "law") {
+      send({ type: "tab", tab: "law" });
+      await this.askLaw(text, language, signal);
+    } else if (kind === "problem") {
+      send({ type: "tab", tab: "problem" });
+      await this.tellProblem(text, signal);
     } else if (kind === "scam") {
       send({ type: "tab", tab: "scam" });
       await this.describeCall(text, signal);
@@ -321,6 +343,123 @@ export class LegalDesk {
     if (!ahead.length || !name) return;
     const file = await saveCalendar(calendar(ahead, name), this.options.folder);
     this.options.send({ type: "saved", what: "reminders", files: [file] });
+    await this.options.desktop.launch("gnome-calendar", [file]);
+  }
+
+  async findProtections(): Promise<void> {
+    const { document, checks: { signal } } = this;
+    if (!document) return;
+    const result = await findMissing(this.options.client, document, this.masker, signal).catch(() => null);
+    if (this.document === document) this.options.send({ type: "protections", result });
+  }
+
+  /** The open document is the earlier version, and the file given here is the newer one. */
+  async compareWith(data: Buffer, name: string, allowUpload: boolean): Promise<void> {
+    const { document, masker, checks: { signal } } = this;
+    if (!document) return;
+    const { client, send } = this.options;
+    const newer = await readDocument(data, name, { client, allowUpload, signal });
+    const result = await compareDocuments(client, document, newer, masker, this.options.language(), signal).catch(() => null);
+    if (this.document === document) send({ type: "comparison", result });
+  }
+
+  // Law
+
+  private async askLaw(question: string, language: string, signal: AbortSignal) {
+    const { client, send, say, kanoonToken } = this.options;
+    send({ type: "thinking" });
+    const answer = await research(client, question, language, new Masker(), signal).catch(() => null);
+    signal.throwIfAborted();
+    this.lawQuestion = question;
+    send({ type: "law", question, answer, judgmentsReady: !!kanoonToken });
+    const spoken = phraseLanguage(language);
+    if (answer?.found) say(answer.text, language);
+    else say(SAY[spoken][answer ? "noLaw" : "noReply"], spoken);
+  }
+
+  /** Sends the question to Indian Kanoon, a service outside India's government and outside Sarvam. */
+  async findJudgments(): Promise<void> {
+    const { kanoonToken, fetchFn, send } = this.options;
+    const question = this.lawQuestion;
+    if (!kanoonToken || !question) return;
+    const masker = new Masker();
+    const results = await searchJudgments(masker.mask(question), kanoonToken, AbortSignal.timeout(30_000), fetchFn).catch(() => null);
+    if (this.lawQuestion === question) send({ type: "judgments", results });
+  }
+
+  // Solving a problem
+
+  private async tellProblem(text: string, signal: AbortSignal) {
+    const { client, send, say } = this.options;
+    send({ type: "thinking" });
+    const masker = this.problem?.masker ?? new Masker();
+    const story = [this.problem?.story, text.trim()].filter(Boolean).join("\n").slice(0, 4_000);
+    const facts = await readProblem(client, story, masker, signal).catch(() => null);
+    signal.throwIfAborted();
+    if (!facts) {
+      send({ type: "problem-failed" });
+      return say(this.words.noReply, phraseLanguage(this.options.language()));
+    }
+    this.problem = { story, facts, masker };
+    this.showProblem();
+    say(this.words.planReady, phraseLanguage(this.options.language()));
+  }
+
+  setProblem({ category, party, amount, date }: Omit<Facts, "complained">): void {
+    if (!this.problem) return;
+    this.problem.facts = {
+      category, party: party.trim().slice(0, 120), amount: Number.isSafeInteger(amount) && amount > 0 ? amount : 0,
+      date: readDate(date)[0] === date && date <= todayIso() ? date : "", complained: this.problem.facts.complained,
+    };
+    this.showProblem();
+  }
+
+  clearProblem(): void {
+    this.problem = null;
+    this.options.send({ type: "problem", state: null });
+  }
+
+  private showProblem() {
+    if (!this.problem) return;
+    const { story, facts } = this.problem;
+    const route = plan(facts, todayIso());
+    this.options.send({ type: "problem", state: { story, facts, plan: route, law: route.law.flatMap(([act, number]) => section(act, number) ?? []) } });
+  }
+
+  /** Opens the right letter with what is already known. */
+  draftProblem(): void {
+    if (!this.problem) return;
+    const { story, facts } = this.problem;
+    const kind = plan(facts, todayIso()).draft;
+    if (!kind) return;
+    this.startForm(kind, "en", false);
+    const known: Record<string, string> = { company: facts.party, amount: facts.amount ? String(facts.amount) : "", deposit: facts.amount ? String(facts.amount) : "", when: facts.date };
+    // The letter is only filled with what fits its fields.
+    for (const { key } of FORMS[kind].fields) if (known[key]) this.form!.values[key] = known[key];
+    if (kind === "consumer") this.form!.values.problem = story;
+    if (kind === "report") this.form!.values.what = story;
+    this.options.send({ type: "tab", tab: this.tabOf(kind) });
+    this.showForm(true);
+  }
+
+  caseFromProblem(): void {
+    if (!this.problem) return;
+    const { story } = this.problem;
+    this.options.send({ type: "tab", tab: "draft" });
+    this.openCase();
+    if (this.case && !this.case.file.state.story) this.case.file.tell(story);
+    this.showCase();
+  }
+
+  async saveProblemReminders(): Promise<void> {
+    if (!this.problem) return;
+    const language = this.options.language();
+    const at = language === "hi-IN" ? 1 : language === "ta-IN" ? 2 : 0;
+    const deadlines: Deadline[] = plan(this.problem.facts, todayIso()).reminders.map(({ date, what }, i) =>
+      ({ id: i + 1, what: what[at], date, options: [], from: null, monthly: false, clause: 0, page: 0, quote: "" }));
+    if (!deadlines.length) return;
+    const file = await saveCalendar(calendar(deadlines, "SarvamVerse"), this.options.folder);
+    this.options.send({ type: "saved", what: "problem", files: [file] });
     await this.options.desktop.launch("gnome-calendar", [file]);
   }
 

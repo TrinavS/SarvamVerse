@@ -44,7 +44,7 @@ export function sarvamRequestCheck(client: SarvamClient): CheckRequest {
   };
 }
 
-export const ROUTES = ["document", "listen", "scam", "report", "rent", "deposit", "consumer", "notice", "case", "other"] as const;
+export const ROUTES = ["document", "listen", "scam", "report", "rent", "deposit", "consumer", "notice", "case", "law", "problem", "other"] as const;
 export type RouteKind = (typeof ROUTES)[number];
 
 const ROUTE_SYSTEM = `You send a person's request to the right part of an app. Reply with JSON.
@@ -58,6 +58,8 @@ kind:
 - consumer: they want a complaint letter to a company or shop
 - notice: they received a notice, summons or letter from the police, a court, the tax office or a bank
 - case: they want to put together evidence, a timeline or a file for a dispute
+- law: a general question about Indian law, rights or time limits, not about their own document
+- problem: they describe a dispute or wrong done to them, such as a faulty product, a refused refund, a bank, insurance, landlord or builder problem, and want to know what to do
 - other: anything else, such as filling a web form, a search, a sum, a note or a video`;
 
 /** Used on the home and writing screens, where the words alone decide what to open. */

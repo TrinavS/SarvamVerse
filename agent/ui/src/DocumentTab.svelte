@@ -4,11 +4,14 @@
   import type { FromUi } from "../../src/protocol.ts";
   import { GUIDANCE } from "../../src/legal/guidance.ts";
   import { TRAPS } from "../../src/legal/trap-kinds.ts";
+  import Compare from "./Compare.svelte";
   import Deadlines from "./Deadlines.svelte";
+  import { moreText } from "./more-text.ts";
   import { indexOf, toolText } from "./tools-text.ts";
 
   let { desk, l, language, send }: { desk: Desk; l: LegalText; language: string; send: (message: FromUi) => void } = $props();
   const w = $derived(toolText(language));
+  const m = $derived(moreText(language));
   let file = $state<File | null>(null);
   let reading = $state(false);
   let error = $state("");
@@ -78,7 +81,23 @@
   <div class="choices">
     <button type="button" disabled={desk.traps === "busy"} onclick={() => { desk.traps = "busy"; send({ type: "find-traps" }); }}>{w.findTraps}</button>
     <button type="button" disabled={desk.deadlines.document === "busy"} onclick={() => { desk.deadlines.document = "busy"; send({ type: "find-deadlines" }); }}>{w.findDates}</button>
+    <button type="button" disabled={desk.protections === "busy"} onclick={() => { desk.protections = "busy"; send({ type: "find-protections" }); }}>{m.missingButton}</button>
   </div>
+  {#if desk.protections !== undefined}
+    <h2>{m.missing}</h2>
+    {#if desk.protections === "busy"}<p class="reason" role="status">{w.busy}</p>
+    {:else if desk.protections === null}<p class="notice" role="alert">{w.failed}</p>
+    {:else}
+      {#each desk.protections.missing as item}
+        <article class="trap amber">
+          <h3>{item.title[indexOf(language)]}</h3>
+          <p><strong>{m.askFor}</strong> {item.ask[indexOf(language)]}</p>
+          {#if item.maybe.length}<p class="reason">{m.maybe}</p>{#each item.maybe as source}<blockquote>{source.quote}<cite>{l.page} {source.page}</cite></blockquote>{/each}{/if}
+        </article>
+      {:else}<p>{m.noneMissing}</p>{/each}
+      <p class="reason">{m.missingNote}</p>
+    {/if}
+  {/if}
   {#if desk.traps !== undefined}
     <h2>{w.traps}</h2>
     {#if desk.traps === "busy"}<p class="reason" role="status">{w.busy}</p>
@@ -96,6 +115,7 @@
     {/if}
   {/if}
   <Deadlines {desk} of="document" {l} {language} {send} />
+  <Compare {desk} {l} {language} />
   <h2>{l.points}</h2>
   {#if !desk.points}<p class="reason" role="status">{l.pointsWait}</p>
   {:else if !desk.points.length}<p class="reason">{l.pointsNone}</p>

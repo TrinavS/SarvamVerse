@@ -3,7 +3,9 @@
   import type { LegalText } from "./legal-text.ts";
   import type { FromUi } from "../../src/protocol.ts";
   import { GUIDANCE, LINKS } from "../../src/legal/guidance.ts";
+  import Contact from "./Contact.svelte";
   import FormView from "./FormView.svelte";
+  import { moreText } from "./more-text.ts";
   import Notice from "./Notice.svelte";
 
   let { desk, l, language, send, focus }: { desk: Desk; l: LegalText; language: string; send: (message: FromUi) => void; focus: () => void } = $props();
@@ -27,6 +29,12 @@
         {#if desk.scam.level === "alert"}<ul>{#each guide.alertSteps as step}<li>{step}</li>{/each}</ul>{/if}
       </div>
     {/if}
+  </section>
+
+  <section class="scam-section">
+    <h2>{moreText(language).trusted}</h2>
+    <p class="reason">{moreText(language).trustedNote}</p>
+    <Contact {desk} {language} {send} />
   </section>
 
   <section class="scam-section">

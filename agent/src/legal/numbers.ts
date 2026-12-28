@@ -40,6 +40,8 @@ export function numbersIn(text: string): Set<number> {
     if (half && value !== undefined) value += 0.5;
     half = false;
     if (value !== undefined) found.add(value);
+    // "forty-five" is also forty-five, as a law writes it.
+    if (value !== undefined && value < 10 && last !== null && last >= 20 && last < 100 && last % 10 === 0) found.add(last + value);
     last = value ?? null;
   }
   return found;

@@ -53,7 +53,7 @@ async function withApp(sarvam: ReturnType<typeof fake>, run: (page: Page, launch
     launch: async (command, args) => { launched.push([command, ...args]); },
   };
   const server = await startServer({
-    apiKey: "test", profile: {}, site: "http://127.0.0.1:9/", headless: true, fetchFn: sarvam.fetchFn, desktop, liveUrl, legalFolder: join(work, "out"),
+    apiKey: "test", profile: {}, site: "http://127.0.0.1:9/", headless: true, fetchFn: sarvam.fetchFn, desktop, liveUrl, legalFolder: join(work, "out"), contactFile: join(work, "contact.json"),
   });
   const page = await chrome.newPage();
   page.setDefaultTimeout(8_000);
@@ -149,6 +149,7 @@ test("in the app: one sentence opens a rent agreement, which is finished, edited
     { key: "rent", value: "15000" }, { key: "deposit", value: "45000" },
   ] }] });
   await withApp(sarvam, async (page, launched) => {
+    await tab(page, "Home"); // The app opens on the landing page.
     await type(page, "I need a rent agreement, rent is 15 thousand");
     await page.getByText("Please tell me: Start date").waitFor();
     assert.equal(await page.getByLabel("Read and check").count(), 0);
@@ -291,14 +292,14 @@ test("in the app: a notice gets warning signs and a safe way to check it, never 
   await withApp(sarvam, async (page) => {
     await tab(page, "Scam help");
     assert.equal(await page.locator("input[type=file]").count(), 0, "how it arrived comes first");
-    await page.getByLabel("On WhatsApp or SMS").check();
+    await page.getByText("On WhatsApp or SMS").click();
     await page.locator("input[type=file]").setInputFiles(POLICY);
     await page.getByRole("heading", { name: "Strong warning signs" }).waitFor();
     await page.getByText("Don't ignore it.").waitFor();
     await page.getByText("Authenticate Notice/Order").waitFor();
     await shot(page, "notice");
     await page.getByRole("button", { name: "Remove" }).click();
-    await page.getByLabel("By hand").check();
+    await page.getByText("By hand").click();
     await page.locator("input[type=file]").setInputFiles(POLICY);
     await page.getByRole("heading", { name: "I can't tell if this is real" }).waitFor();
     await page.getByText("This check couldn't be finished").waitFor(); // No deadlines are saved for this one.
@@ -333,4 +334,38 @@ test("in the app: a story and papers become one PDF with a timeline", async () =
   assert.match(text, /Paid the agent Rs 5,000 in cash/);
   assert.match(text, /30% of the total premiums paid is payable/);
   if (process.env.SHOTS) await writeFile(join(process.env.SHOTS, "case.pdf"), await readFile(saved));
+});
+
+test("in the app: a problem becomes a route, a comparison shows new figures, and the law is quoted", async () => {
+  const sarvam = fake({
+    problem_facts: [{ category: "refund", party: "Sharma Traders", amount: "5000", date: "5 March 2026", complained: false }],
+    law_search: [], law_pick: [], law_answer: [(prompt: string) => ({ found: true, answer: "File within 2 years.", sources: [{ clause: Number(/\[(\d+)\] Consumer Protection Act, 2019, section 69 /.exec(prompt)![1]), quote: "within two years from the date on which the cause of action has arisen" }] })],
+    document_points: [POINTS],
+    document_compare: [{ changes: [] }],
+  });
+  await withApp(sarvam, async (page) => {
+    await tab(page, "Solve a problem");
+    await type(page, "Sharma Traders will not refund Rs 5,000 for a mixer I bought on 5 March 2026.");
+    await page.getByText("For the amount you gave, it goes to the District Commission.").waitFor();
+    await page.getByText("2028-03-05").waitFor();
+    await shot(page, "problem");
+    await page.getByRole("button", { name: "Write the letter or complaint" }).click();
+    await page.getByLabel("Company or shop name").waitFor();
+    assert.equal(await page.getByLabel("Company or shop name").inputValue(), "Sharma Traders");
+    await tab(page, "Know the law");
+    await type(page, "What does section 69 of the Consumer Protection Act say?");
+    await page.getByText("File within 2 years.").waitFor();
+    await shot(page, "law");
+    await tab(page, "My document");
+    await page.locator("input[type=file]").setInputFiles(POLICY);
+    await page.getByText("You pay for 10 years.").waitFor();
+    await page.getByLabel("Choose the newer version").setInputFiles(POLICY);
+    await page.getByText("No changes were found in the text.").waitFor();
+    await tab(page, "Scam help");
+    await page.getByLabel("Name").fill("Asha");
+    await page.getByLabel("Mobile number").fill("9876543210");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    assert.match((await page.getByRole("link", { name: "Tell Asha on WhatsApp" }).getAttribute("href"))!, /^https:\/\/wa\.me\/919876543210\?text=/);
+    await shot(page, "scam");
+  });
 });

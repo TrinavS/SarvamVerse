@@ -8,6 +8,9 @@
   "scripts": {
     "build": "vite build ui",
     "start": "vite build ui --logLevel warn && node src/main.ts",
+    "phone": "vite build ui --logLevel warn && node src/phone.ts",
+    "corpus": "node scripts/build-corpus.ts",
+    "eval": "node scripts/eval.ts",
     "check": "node src/check.ts",
     "task": "node src/cli.ts",
     "test": "vite build ui --logLevel error && node --test --test-reporter=dot 'test/**/*.test.ts'",

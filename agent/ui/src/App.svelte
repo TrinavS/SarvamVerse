@@ -2,6 +2,11 @@
   import { onMount } from "svelte";
   import { TABS, type FromUi, type Tab, type ToUi } from "../../src/protocol.ts";
   import { GUIDANCE } from "../../src/legal/guidance.ts";
+  import { phraseLanguage } from "../../src/phrases.ts";
+  import Contact from "./Contact.svelte";
+  import LawTab from "./LawTab.svelte";
+  import { moreText, OTHER_LANGUAGES } from "./more-text.ts";
+  import ProblemTab from "./ProblemTab.svelte";
   import { Desk } from "./desk.svelte.ts";
   import DocumentTab from "./DocumentTab.svelte";
   import DraftTab from "./DraftTab.svelte";
@@ -54,11 +59,13 @@
   let speakEnd = $state(false);
   let stopSound: (() => void) | null = null;
 
-  const t = $derived(TEXT[language]!);
-  const l = $derived(LEGAL[language]!);
-  const guide = $derived(GUIDANCE[language]!);
+  /** The screens' language. Other languages are only for speaking and answers. */
+  const ui = $derived(phraseLanguage(language));
+  const t = $derived(TEXT[ui]!);
+  const l = $derived(LEGAL[ui]!);
+  const guide = $derived(GUIDANCE[ui]!);
   const example = $derived(
-    desk.tab === "home" ? l.homeExample : desk.tab === "document" ? l.documentExample
+    desk.tab === "home" ? l.homeExample : desk.tab === "problem" ? moreText(ui).problemExample : desk.tab === "law" ? l.lawExample : desk.tab === "document" ? l.documentExample
     : (desk.tab === "scam" || desk.tab === "draft") && desk.form ? l.formExample
     : desk.tab === "scam" ? l.scamExample : desk.tab === "draft" ? l.homeExample
     : site.startsWith("app:") ? t.appExample[site.slice(4)] : site.includes("wikipedia.org") ? t.wikiExample : t.example);
@@ -72,7 +79,7 @@
     : desk.tab === "listen" ? (desk.live === "on" ? l.listening : l.tabs.listen)
     : desk.tab === "scam" ? l.tabs.scam
     : desk.tab === "draft" ? l.choose
-    : l.tabs.tasks
+    : l.tabs[desk.tab]
   );
   let typeBox = $state<HTMLInputElement>();
   const player = new Audio();
@@ -95,7 +102,7 @@
     if (manual) retryCount = 0;
     reconnecting = true;
     const token = getToken();
-    const ws = new WebSocket(`ws://${location.host}/?token=${encodeURIComponent(token)}`);
+    const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/?token=${encodeURIComponent(token)}`);
     socket = ws;
     ws.onopen = () => {
       connected = true;
@@ -359,6 +366,12 @@
         <button type="button" aria-pressed={language === code}
           onclick={() => { language = code!; document.documentElement.lang = code!; saveSettings(); }}>{name}</button>
       {/each}
+      <select aria-label={moreText(ui).otherLanguages} title={moreText(ui).otherNote}
+        value={OTHER_LANGUAGES.some(([code]) => code === language) ? language : ""}
+        onchange={(event) => { language = event.currentTarget.value || "en-IN"; document.documentElement.lang = language; saveSettings(); }}>
+        <option value="">{moreText(ui).otherLanguages}</option>
+        {#each OTHER_LANGUAGES as [code, name]}<option value={code}>{name}</option>{/each}
+      </select>
     </div>
   </div>
 </header>
@@ -463,12 +476,16 @@
   <section class="activity">
     {#if desk.tab === "home"}
       <div class="cards grid-2">
-        {#each ["document", "listen", "scam", "draft", "tasks"] as const as tab}
-          <button type="button" class={{ "span-2": tab === "tasks" }} onclick={() => openTab(tab)}>
+        {#each ["problem", "law", "document", "listen", "scam", "draft", "tasks"] as const as tab}
+          <button type="button" class={{ "span-2": tab === "problem" }} onclick={() => openTab(tab)}>
             <span class="card-top">
               <span class="card-title-row">
                 <span class="card-icon" aria-hidden="true">
-                  {#if tab === "document"}
+                  {#if tab === "problem"}
+                    <svg viewBox="0 0 24 24"><path d="M9 11l2 2 4-4m-10-5h14v16H5V4Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                  {:else if tab === "law"}
+                    <svg viewBox="0 0 24 24"><path d="M12 4v16m-7 0h14M5 8h14M5 8l-3 6h6L5 8Zm14 0-3 6h6l-3-6Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                  {:else if tab === "document"}
                     <svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5Zm0 0v5h5M9 13h6m-6 4h4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>
                   {:else if tab === "listen"}
                     <svg viewBox="0 0 24 24"><path d="M12 15a4 4 0 0 0 4-4V6a4 4 0 1 0-8 0v5a4 4 0 0 0 4 4Zm7-4a7 7 0 0 1-14 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" /></svg>
@@ -488,10 +505,12 @@
           </button>
         {/each}
       </div>
-    {:else if desk.tab === "document"}<DocumentTab {desk} {l} {language} {send} />
-    {:else if desk.tab === "listen"}<ListenTab {desk} {l} {language} {send} />
-    {:else if desk.tab === "scam"}<ScamTab {desk} {l} {language} {send} focus={() => typeBox?.focus()} />
-    {:else if desk.tab === "draft"}<DraftTab {desk} {l} {language} {send} />
+    {:else if desk.tab === "problem"}<ProblemTab {desk} {l} language={ui} {send} />
+    {:else if desk.tab === "law"}<LawTab {desk} {l} language={ui} {send} />
+    {:else if desk.tab === "document"}<DocumentTab {desk} {l} language={ui} {send} />
+    {:else if desk.tab === "listen"}<ListenTab {desk} {l} language={ui} {send} />
+    {:else if desk.tab === "scam"}<ScamTab {desk} {l} language={ui} {send} focus={() => typeBox?.focus()} />
+    {:else if desk.tab === "draft"}<DraftTab {desk} {l} language={ui} {send} />
     {:else}
     {#if !running && !result && !approval && !script && !question && !view && !steps.length}
       <div class="empty-panel empty-centered">
@@ -582,6 +601,7 @@
     <h1 id="alarm-title">{guide.alertTitle}</h1>
     <ul>{#each guide.alertSteps as step}<li>{step}</li>{/each}</ul>
     {#if desk.scam.signs.length}<p>{l.heardSigns}: {desk.scam.signs.map((sign) => guide.signs[sign]).join(" · ")}</p>{/if}
+    <Contact {desk} language={ui} {send} alarm />
     <button type="button" onclick={() => { desk.dismissed = true; }}>{l.close}</button>
   </div>
 {/if}

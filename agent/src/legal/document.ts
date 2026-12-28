@@ -185,16 +185,42 @@ const PRIVATE = new RegExp([
   `${NOT_MONEY}${D}{9,18}(?!${D})`, // Account and policy numbers.
 ].join("|"), "giu");
 
-/** Swaps ID, phone and account numbers for tokens before text leaves this computer, and back again after. */
+// Only names and addresses that are clearly marked as such can be found. Others are not hidden.
+const NAME_PART = String.raw`\p{Lu}[\p{L}\p{M}']+`;
+const NAMES = new RegExp([
+  String.raw`(?<=(?<![\p{L}])(?:Mr|Mrs|Ms|Shri|Smt|Sri|Kumari)\.?[ ]+)${NAME_PART}(?:[ ]+(?:\p{Lu}\.[ ]*)?${NAME_PART}){0,3}`,
+  String.raw`(?<=(?:श्रीमती|श्री)[ ]+)[\p{Script=Devanagari}]+(?:[ ]+[\p{Script=Devanagari}]+(?=[ ]*(?:,|पुत्र|पुत्री|पत्नी|निवासी|।|$)))?`,
+  String.raw`(?<=(?<![\p{L}])(?:Name|S\/o|D\/o|W\/o)[ ]*[:\-]?[ ]+)${NAME_PART}(?:[ ]+${NAME_PART}){0,3}`,
+  String.raw`(?<=(?<![\p{L}])(?:[Rr]esiding at|[Rr]esident of|Address[ ]*[:\-])[ ]+)[^;\n()]{6,120}?(?=[ ]*(?:$|;|\(|\.[ ]+\p{Lu}|,?[ ]+(?:hereinafter|and)\b|\.$))`,
+].join("|"), "gmu");
+/** Words that follow "Name:" or a title on blank forms. */
+const NOT_NAMES = /^(?:The|Of|And|Address|Date|Signature|Tenant|Landlord|Company|Bank)$/;
+
+/** Swaps ID, phone and account numbers, and marked names and addresses, for tokens before text leaves this computer. */
 export class Masker {
   private readonly values: string[] = [];
 
+  private readonly names = new Set<string>();
+
+  /** Learns the marked names first, so they are also hidden where they appear unmarked. */
+  learn(text: string): void {
+    for (const [name] of text.matchAll(NAMES)) if (name.length >= 3 && !NOT_NAMES.test(name)) this.names.add(name.trim());
+  }
+
   mask(text: string): string {
-    return text.replace(PRIVATE, (value) => {
+    this.learn(text);
+    const token = (value: string) => {
       let index = this.values.indexOf(value);
       if (index < 0) index = this.values.push(value) - 1;
       return `[HIDDEN-${index + 1}]`;
-    });
+    };
+    let out = text;
+    // Longest first, so a full name goes before a part of it.
+    for (const name of [...this.names].sort((a, b) => b.length - a.length)) {
+      const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      out = out.replace(new RegExp(`(?<![\\p{L}\\p{M}])${escaped}(?![\\p{L}\\p{M}])`, "gu"), token);
+    }
+    return out.replace(PRIVATE, token);
   }
 
   reveal(text: string): string {

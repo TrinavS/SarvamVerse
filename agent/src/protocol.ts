@@ -1,5 +1,11 @@
 import type { Approval, Step, TaskResult } from "./agent.ts";
 import type { Answer, KeyPoint } from "./legal/answer.ts";
+import type { Comparison } from "./legal/compare.ts";
+import type { Contact } from "./legal/contact.ts";
+import type { Judgment } from "./legal/judgments.ts";
+import type { ProtectionResult } from "./legal/protections.ts";
+import type { LawAnswer, LawSection } from "./legal/research.ts";
+import type { Category, Facts, Plan } from "./legal/routes.ts";
 import type { CaseEvent, CaseState } from "./legal/casefile.ts";
 import type { Deadline } from "./legal/deadlines.ts";
 import type { DocumentProblem, LegalDocument } from "./legal/document.ts";
@@ -11,9 +17,9 @@ import type { TrapResult } from "./legal/traps.ts";
 import type { Review, VideoStage } from "./video.ts";
 
 /** Messages between the local page and the runtime. Change VERSION if a shape changes. */
-export const VERSION = 6;
+export const VERSION = 7;
 
-export const TABS = ["home", "document", "listen", "scam", "draft", "tasks"] as const;
+export const TABS = ["home", "problem", "law", "document", "listen", "scam", "draft", "tasks"] as const;
 export type Tab = (typeof TABS)[number];
 
 export interface FormState {
@@ -25,6 +31,14 @@ export interface FormState {
   next: string;
   /** The finished text, once nothing is missing. */
   text: string | null;
+}
+
+export interface ProblemState {
+  story: string;
+  facts: Facts;
+  plan: Plan;
+  /** The official words of the sections that matter. */
+  law: LawSection[];
 }
 
 export type FromUi =
@@ -52,6 +66,15 @@ export type FromUi =
   | { type: "form-close" }
   | { type: "show-saved" }
   | { type: "find-traps" }
+  | { type: "find-protections" }
+  | { type: "find-judgments" }
+  /** The person's corrections to what was read from their story. */
+  | { type: "problem-set"; category: Category; party: string; amount: number; date: string }
+  | { type: "problem-draft" }
+  | { type: "problem-reminders" }
+  | { type: "problem-case" }
+  | { type: "problem-clear" }
+  | { type: "contact-save"; name: string; phone: string }
   | { type: "find-deadlines" }
   | { type: "deadline-date"; of: "document" | "notice"; id: number; date: string }
   | { type: "save-deadlines"; of: "document" | "notice" }
@@ -108,9 +131,18 @@ export type ToUi =
   | { type: "live-error"; text: string }
   | { type: "scam"; level: "none" | "watch" | "alert"; signs: Sign[] }
   | { type: "form"; form: FormState | null }
-  | { type: "saved"; what: "form" | "reminders" | "case"; files: string[] }
+  | { type: "saved"; what: "form" | "reminders" | "case" | "problem"; files: string[] }
   /** Null means the check failed. */
   | { type: "traps"; result: TrapResult | null }
+  /** Null means the check failed. */
+  | { type: "protections"; result: ProtectionResult | null }
+  | { type: "comparison"; result: Comparison | null }
+  /** Null means Sarvam did not reply. */
+  | { type: "law"; question: string; answer: LawAnswer | null; judgmentsReady: boolean }
+  | { type: "judgments"; results: Judgment[] | null }
+  | { type: "problem"; state: ProblemState | null }
+  | { type: "problem-failed" }
+  | { type: "contact"; contact: Contact | null }
   | { type: "deadlines"; of: "document" | "notice"; deadlines: Deadline[] | null; /** Dates that weren't explained, or null if that hasn't changed. */ unread: number | null }
   | { type: "findings"; findings: ClaimCheck[] }
   | { type: "notice-open"; name: string | null }

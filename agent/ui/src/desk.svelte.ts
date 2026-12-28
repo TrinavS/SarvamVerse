@@ -1,4 +1,8 @@
-import type { FormState, Tab, ToUi } from "../../src/protocol.ts";
+import type { FormState, ProblemState, Tab, ToUi } from "../../src/protocol.ts";
+import type { Comparison } from "../../src/legal/compare.ts";
+import type { Contact } from "../../src/legal/contact.ts";
+import type { Judgment } from "../../src/legal/judgments.ts";
+import type { ProtectionResult } from "../../src/legal/protections.ts";
 import type { KeyPoint } from "../../src/legal/answer.ts";
 import type { LegalDocument } from "../../src/legal/document.ts";
 import type { CaseState } from "../../src/legal/casefile.ts";
@@ -48,6 +52,16 @@ export class Desk {
   caseState = $state<"idle" | "busy" | "failed" | "saving">("idle");
   caseFiles = $state<string[]>([]);
 
+  protections = $state<Result<ProtectionResult>>();
+  comparison = $state<Comparison | null>();
+  law = $state<Of<"law"> | null>(null);
+  judgments = $state<Result<Judgment[]>>();
+  /** Not "problem", which is a problem with the uploaded file. */
+  problem_ = $state<ProblemState | null>(null);
+  problemFailed = $state(false);
+  problemFiles = $state<string[]>([]);
+  contact = $state<Contact | null>(null);
+
   receive(message: ToUi): void {
     switch (message.type) {
       case "tab": this.tab = message.tab; break;
@@ -56,7 +70,8 @@ export class Desk {
         this.document = message.document;
         this.problem = this.points = null;
         this.answers = [];
-        this.traps = this.deadlines.document = undefined;
+        this.traps = this.deadlines.document = this.protections = undefined;
+        this.comparison = undefined;
         this.findings = this.reminders = [];
         break;
       case "document-problem": this.problem = message.problem; break;
@@ -96,9 +111,17 @@ export class Desk {
       case "saved":
         if (message.what === "form") this.files = message.files;
         else if (message.what === "reminders") this.reminders = message.files;
+        else if (message.what === "problem") this.problemFiles = message.files;
         else { this.caseFiles = message.files; this.caseState = "idle"; }
         break;
       case "traps": this.traps = message.result; break;
+      case "protections": this.protections = message.result; break;
+      case "comparison": this.comparison = message.result; break;
+      case "law": this.thinking = false; this.law = message; this.judgments = undefined; break;
+      case "judgments": this.judgments = message.results; break;
+      case "problem": this.thinking = this.problemFailed = false; this.problem_ = message.state; this.problemFiles = []; break;
+      case "problem-failed": this.thinking = false; this.problemFailed = true; break;
+      case "contact": this.contact = message.contact; break;
       case "deadlines": this.deadlines[message.of] = message.deadlines; this.unread[message.of] = message.unread ?? this.unread[message.of]; break;
       case "findings": this.findings = message.findings; break;
       case "notice-open":

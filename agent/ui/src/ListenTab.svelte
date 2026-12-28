@@ -3,10 +3,12 @@
   import type { LegalText } from "./legal-text.ts";
   import type { FromUi } from "../../src/protocol.ts";
   import { toolText } from "./tools-text.ts";
+  import { moreText } from "./more-text.ts";
   import { GUIDANCE } from "../../src/legal/guidance.ts";
 
   let { desk, l, language, send }: { desk: Desk; l: LegalText; language: string; send: (message: FromUi) => void } = $props();
   const w = $derived(toolText(language));
+  const m = $derived(moreText(language));
   let picks = $state<number[]>([]);
   $effect(() => { void desk.findings; picks = []; });
   const count = (verdict: string) => desk.lines.reduce((sum, { checks }) => sum + checks.filter((check) => check.verdict === verdict).length, 0);
@@ -35,6 +37,7 @@
 {#if desk.scam}
   <p class="notice" role="status">{desk.scam.level === "none" ? guide.noSigns : guide.someSigns}</p>
   <ul>{#each desk.scam.signs as sign}<li>{guide.signs[sign]}</li>{/each}</ul>
+  {#if desk.scam.signs.length}<p class="suggest"><strong>{m.reply}</strong> {m.replyScam}</p>{/if}
 {/if}
 
 {#if desk.lines.length || desk.partial}
@@ -49,9 +52,10 @@
               <h2>{l.contradicts}</h2>
               <dl><dt>{l.said}</dt><dd>{check.claim}</dd><dt>{l.written}</dt><dd>{check.quote}<cite>{l.page} {check.page}</cite></dd></dl>
               <p>{check.note}</p>
+              <p class="suggest"><strong>{m.reply}</strong> {m.replyClash(check.quote, check.page)}</p>
             </div>
           {:else if check.verdict === "not_written"}
-            <div class="unwritten"><strong>{l.not_written}:</strong> {check.claim}</div>
+            <div class="unwritten"><strong>{l.not_written}:</strong> {check.claim}<p class="suggest"><strong>{m.reply}</strong> {m.replyMissing}</p></div>
           {/if}
         {/each}
       </li>

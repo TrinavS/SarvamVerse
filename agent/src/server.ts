@@ -2,6 +2,7 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { createServer as createSecureServer } from "node:https";
 import type { AddressInfo } from "node:net";
 import { extname } from "node:path";
 import { WebSocketServer, type WebSocket } from "ws";
@@ -15,6 +16,8 @@ import { sarvamPlanner } from "./planner.ts";
 import { sarvamRequestCheck } from "./request.ts";
 import type { Profile } from "./profile.ts";
 import { LegalDesk } from "./legal/desk.ts";
+import { loadContact, saveContact } from "./legal/contact.ts";
+import { CATEGORIES } from "./legal/routes.ts";
 import { DocumentError, MAX_FILE_BYTES, readDocument } from "./legal/document.ts";
 import { ARRIVALS } from "./legal/notice-kinds.ts";
 import { FORM_KINDS } from "./legal/fields.ts";
@@ -53,26 +56,39 @@ export interface ServerOptions {
   /** Replaces Sarvam's live transcription in tests. */
   liveUrl?: string;
   saveReceipt?: (receipt: Receipt) => Promise<string>;
+  /** Where the trusted person's number is kept. */
+  contactFile?: string;
+  kanoonToken?: string;
+  /**
+   * For a phone on the same network, over HTTPS. Only the legal screens work then:
+   * the browser agent and the desktop apps stay off, so nobody on the network can drive this computer.
+   */
+  lan?: { address: string; key: string; cert: string };
 }
 
+const NO_DESKTOP: Desktop = { open: async () => {}, read: async () => [], press: async () => {}, launch: async () => {}, close: () => {} };
+
 export async function startServer(options: ServerOptions) {
+  const { lan } = options;
+  if (lan) options = { ...options, desktop: NO_DESKTOP };
+  const scheme = lan ? "https" : "http";
   const token = randomBytes(24).toString("base64url");
   let host = "";
 
-  const http = createServer(async (request, response) => {
+  const handle = async (request: IncomingMessage, response: ServerResponse) => {
     // Checking Host stops other websites reaching this server through a DNS trick.
     const path = new URL(request.url ?? "/", "http://localhost").pathname;
     if (path === "/video") {
       const video = request.headers.host === host && hasToken(request, token) ? session?.video : null;
       if (video) return sendVideo(request, response, video);
     }
-    if (["/document", "/notes", "/notice", "/case"].includes(path) && request.method === "POST") {
-      const current = isTrusted(request, host, token) ? session : null;
+    if (["/document", "/compare", "/notes", "/notice", "/case"].includes(path) && request.method === "POST") {
+      const current = isTrusted(request, `${scheme}://${host}`, token) ? session : null;
       if (!current) return void response.writeHead(403, HEADERS).end();
       if (path === "/notes") return receiveNotes(request, response, current.client);
       return path === "/document" ? receiveDocument(request, response, current.desk) : receiveEvidence(path, request, response, current.desk);
     }
-    const isSpaRoute = path === "/" || path === "/app" || /^\/(document|listen|scam|draft|tasks)$/.test(path);
+    const isSpaRoute = path === "/" || path === "/app" || /^\/(problem|law|document|listen|scam|draft|tasks)$/.test(path);
     const file = isSpaRoute ? "index.html" : path.slice(1);
     const known = request.headers.host === host && /^(index\.html|assets\/[\w-]+(\.[\w-]+)*)$/.test(file);
     const body = known ? await readFile(new URL(file, UI_DIR)).catch(() => null) : null;
@@ -80,12 +96,13 @@ export async function startServer(options: ServerOptions) {
       ...HEADERS, "Content-Type": (body && TYPES[extname(file)]) || "text/plain",
     });
     response.end(body ?? "Not found");
-  });
+  };
+  const http = lan ? createSecureServer({ key: lan.key, cert: lan.cert }, handle) : createServer(handle);
 
   const sockets = new WebSocketServer({ noServer: true, maxPayload: MAX_MESSAGE_BYTES });
   let session: Session | null = null;
   http.on("upgrade", (request, socket, head) => {
-    if (!isTrusted(request, host, token)) {
+    if (!isTrusted(request, `${scheme}://${host}`, token)) {
       socket.end("HTTP/1.1 403 Forbidden\r\n\r\n");
       return;
     }
@@ -106,13 +123,13 @@ export async function startServer(options: ServerOptions) {
 
   await new Promise<void>((resolve, reject) => {
     http.once("error", reject);
-    http.listen(options.port ?? 0, "127.0.0.1", resolve);
+    http.listen(options.port ?? 0, lan ? lan.address : "127.0.0.1", resolve);
   });
-  host = `127.0.0.1:${(http.address() as AddressInfo).port}`;
+  host = `${lan ? lan.address : "127.0.0.1"}:${(http.address() as AddressInfo).port}`;
 
   return {
     /** The token follows #, so browsers never send it in requests or referrers. */
-    url: `http://${host}/#${token}`,
+    url: `${scheme}://${host}/#${token}`,
     host,
     token,
     async close() {
@@ -132,8 +149,8 @@ function hasToken(request: IncomingMessage, token: string): boolean {
   return given.length === expected.length && timingSafeEqual(given, expected);
 }
 
-function isTrusted(request: IncomingMessage, host: string, token: string): boolean {
-  return request.headers.host === host && request.headers.origin === `http://${host}` && hasToken(request, token);
+function isTrusted(request: IncomingMessage, origin: string, token: string): boolean {
+  return request.headers.host === new URL(origin).host && request.headers.origin === origin && hasToken(request, token);
 }
 
 async function readUpload(request: IncomingMessage): Promise<Buffer> {
@@ -178,6 +195,7 @@ async function receiveEvidence(path: string, request: IncomingMessage, response:
   const problem = await (async () => {
     const data = await readUpload(request);
     if (path === "/case") await desk.addToCase(data, name, send === "yes" || send === "skip" ? send : "no");
+    else if (path === "/compare") await desk.compareWith(data, name, send === "yes");
     else if (arrived) await desk.openNotice(data, name, send === "yes", arrived);
   })().then(() => null, (error: unknown) => (error instanceof DocumentError ? error.problem : "failed"));
   if (response.destroyed) return;
@@ -236,6 +254,7 @@ class Session {
       },
       say: (text, language) => this.say(text, language),
       language: () => this.settings.language,
+      kanoonToken: options.kanoonToken, fetchFn: options.fetchFn,
     });
     ws.on("message", (raw, isBinary) => {
       if (isBinary) return this.desk.liveAudio(raw as Buffer);
@@ -246,6 +265,7 @@ class Session {
       });
     });
     this.send({ type: "ready", version: VERSION, site: options.site });
+    void loadContact(options.contactFile).then((contact) => this.send({ type: "contact", contact }));
   }
 
   async close() {
@@ -292,6 +312,14 @@ class Session {
       case "show-saved": return this.desk.showSaved();
       case "find-traps": return this.desk.findTraps();
       case "find-deadlines": return this.desk.findDeadlines();
+      case "find-protections": return this.desk.findProtections();
+      case "find-judgments": return this.desk.findJudgments();
+      case "problem-set": return this.desk.setProblem(message);
+      case "problem-draft": return this.desk.draftProblem();
+      case "problem-reminders": return this.desk.saveProblemReminders();
+      case "problem-case": return this.desk.caseFromProblem();
+      case "problem-clear": return this.desk.clearProblem();
+      case "contact-save": return this.send({ type: "contact", contact: await saveContact(message.name, message.phone, this.options.contactFile) });
       case "deadline-date": return this.desk.setDeadline(message.of, message.id, message.date);
       case "save-deadlines": return this.desk.saveDeadlines(message.of);
       case "confirm-start": return this.desk.startConfirm(message.picks, message.language);
@@ -351,6 +379,7 @@ class Session {
       });
       return;
     }
+    if (this.options.lan) return this.send({ type: "notice", text: "Other tasks work only on the computer itself." });
     if (this.task) return this.send({ type: "notice", text: "A task is already running. Stop it first." });
     this.running = this.run(text, language);
   }
@@ -543,11 +572,13 @@ export function parseMessage(raw: string): FromUi | null {
     : data.type === "form-save" ? text("text") && (data.text as string).length <= 40_000
     : data.type === "deadline-date" ? of && id(data.id) && text("date")
     : data.type === "save-deadlines" ? of
+    : data.type === "problem-set" ? CATEGORIES.some((category) => category === data.category) && text("party") && text("date") && typeof data.amount === "number"
+    : data.type === "contact-save" ? text("name") && text("phone")
     : data.type === "confirm-start" ? Array.isArray(data.picks) && data.picks.every(id) && written
     : data.type === "case-remove" ? id(data.id)
     : data.type === "case-build" ? text("story")
     : data.type === "case-save" ? text("name") && text("story") && written && Array.isArray(data.events) && data.events.length <= 200 && data.events.every((event) =>
       typeof event === "object" && event !== null && id(event.source) && [event.date, event.what, event.quote].every((value) => typeof value === "string" && value.length <= 2_000))
-    : ["find-traps", "find-deadlines", "forget-notice", "case-open", "case-close", "forget-document", "live-start", "form-close", "show-saved"].includes(data.type as string) || data.type === "cancel" || data.type === "receipt" || data.type === "show-video";
+    : ["find-traps", "find-protections", "find-judgments", "problem-draft", "problem-reminders", "problem-case", "problem-clear", "find-deadlines", "forget-notice", "case-open", "case-close", "forget-document", "live-start", "form-close", "show-saved"].includes(data.type as string) || data.type === "cancel" || data.type === "receipt" || data.type === "show-video";
   return valid ? (data as unknown as FromUi) : null;
 }

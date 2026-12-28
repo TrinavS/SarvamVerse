@@ -34,9 +34,10 @@ export async function searchQuery(
       `Question: ${masker.mask(question)}`,
     ].join("\n") },
   ], { name: "document_search", schema: SCHEMA }, signal, 1_024));
-  const words = Array.isArray(reply.words) ? reply.words.filter((word) => typeof word === "string") : [];
+  // Hidden names have to be put back, or the search would look for the tokens.
+  const words = Array.isArray(reply.words) ? reply.words.filter((word) => typeof word === "string").map((word) => masker.reveal(word)) : [];
   // The question's own words help too, when it is in the document's language.
-  return { question: typeof reply.question === "string" ? reply.question.trim() : "", subject: typeof reply.subject === "string" ? reply.subject : "", words: [...words, question] };
+  return { question: typeof reply.question === "string" ? masker.reveal(reply.question.trim()) : "", subject: typeof reply.subject === "string" ? masker.reveal(reply.subject) : "", words: [...words, question] };
 }
 
 const tokens = (text: string): string[] =>

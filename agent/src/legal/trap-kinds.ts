@@ -23,5 +23,6 @@ export const TRAPS = {
   short_time: kind("amber", ["Very little time to act", "बहुत कम समय", "மிகக் குறைந்த நேரம்"], "a very short time to claim, complain or cancel, after which the person loses a right", "within days claim intimation complaint दिनों भीतर दावा நாட்களுக்குள் கோரிக்கை"),
   consent: kind("amber", ["Wide permission", "बहुत ज़्यादा अनुमति", "பரந்த அனுமதி"], "wide permission to share data, make calls, enter the home, or act in the person's name", "consent authorise share information data inspect enter सहमति जानकारी प्रवेश ஒப்புதல் தகவல்"),
   far_court: kind("amber", ["Disputes are settled their way", "विवाद उनके तरीके से", "தகராறுகள் அவர்கள் முறையில்"], "disputes only in a court far away, or before someone the other side chooses", "court jurisdiction arbitration arbitrator dispute न्यायालय विवाद मध्यस्थ நீதிமன்றம் தகராறு"),
+  unclear: kind("amber", ["Vague wording", "गोलमोल भाषा", "தெளிவற்ற சொற்கள்"], "wording so vague that the other side can decide what it means or how much to charge", "reasonable appropriate deemed necessary applicable उचित आवश्यक பொருத்தமான தேவையான"),
 } satisfies Record<string, Kind>;
 export type TrapKind = keyof typeof TRAPS;

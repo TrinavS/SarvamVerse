@@ -1,6 +1,6 @@
 # SarvamVerse agent
 
-Speak in Hindi or Tamil, and the agent uses an English website for you. It fills in forms, answers questions from a page, uses a few desktop apps, and **asks before it submits anything**.
+Legal and scam help in Indian languages: understand a document, learn your rights, spot a scam and take the next step. It can also use an English website or a few desktop apps for you, and **asks before it submits anything**.
 
 ![The app asking for approval in Hindi, with the website shown below](../docs/screenshot.png)
 
@@ -37,35 +37,64 @@ It starts with made-up details from `profile.example.json`. To use your own, cop
 
 | Section | What it does |
 |---|---|
+| Solve a problem | Tell it what happened. It reads the party, amount and date, then shows where to complain and in what order, what evidence to keep, the relevant sections, a draft letter and reminders. The route comes from a fixed table, not the model. |
+| Know the law | Answers from a copy of 8 central Acts, with the words quoted. Optionally lists court judgments. |
 | My document | Reads a PDF, Word file or photo of up to 20 pages. Ask in your language and see the exact words that answer you. |
-| Listen live | Listens while someone explains a document, by microphone or from a browser tab. Marks what is different from the document or not in it. |
-| Scam help | Spots signs of "digital arrest" and similar scams, and prepares a cybercrime complaint for you to file. |
+| Listen live | Listens while someone explains a document, by microphone or from a browser tab. Marks what is different or not in it, and suggests what to say back. |
+| Scam help | Spots signs of "digital arrest" and similar scams, alerts someone you trust if you ask, and prepares a cybercrime complaint for you to file. |
 | Write a document | Fills in a rent agreement, a deposit letter or a complaint to a company, and saves it as PDF and Word. |
 
-Try it with the made-up policy in `samples/policy.pdf`.
+More tools on **My document**:
 
-More tools in these sections:
+- **Check for traps** goes through the document clause by clause and marks harsh, one-sided or vague terms, with fairer wording to ask for.
+- **What is missing?** checks for protections a rent, insurance, loan, job or flat-purchase document usually has.
+- **Compare with a newer version** finds added, removed and changed clauses and figures. Code finds them, and the model explains them.
+- **What if?** Ask "How much do I get if I stop after 3 years?" The model picks the rule. Code checks every figure and shows each step.
+- **Find deadlines** finds every date and time limit, asks you about unclear ones, and saves calendar reminders.
 
-- **Check for traps** goes through the document clause by clause and marks harsh or one-sided terms, with fairer wording to ask for.
-- **What if?** Ask "How much do I get if I stop after 3 years?" The model picks the rule. Code checks every figure, does the sum and shows each step.
-- **Find deadlines** finds every date and time limit with code, asks you about unclear ones, and saves calendar reminders.
-- **Get it in writing** turns points from Listen live into a letter. You choose the points, and nothing is sent.
-- **Got a notice or summons?** shows warning signs in a police, court, tax or bank notice and how to check it. It never says a notice is real.
-- **Case file** puts your story, papers and screenshots into one PDF with a dated timeline.
+Also: **Get it in writing** (from Listen live), **Got a notice or summons?** (warning signs and how to check it, never "this is real") and **Case file** (story, papers and screenshots in one PDF).
+
+Screens are in Hindi, Tamil and English. Under **Other languages**, answers and voice can also be Bengali, Telugu, Marathi, Gujarati, Kannada, Malayalam, Punjabi or Odia. Fixed safety warnings stay in English for those, and they have not been tried with Sarvam.
 
 **This is not legal advice.** For free legal aid in India, call 15100 (NALSA). If you lost money to fraud, call 1930 at once.
 
-- Every quote is checked against the document by code. An answer without a real quote is shown as "not found".
+- Every quote is checked against its source by code. An answer without a real quote is shown as "not found". A real quote can still be the wrong one, so read it.
 - Anything that couldn't be compared is marked, never shown as a match.
-- Warnings and safety steps are fixed text based on official advice (sources in `src/legal/guidance.ts`), not written by the model.
+- Warnings, safety steps and complaint routes are fixed text, not written by the model. Sources are listed in `src/legal/guidance.ts` and `src/legal/routes.ts`.
 - It never says a call is safe, and it can't hear a phone call unless the phone is on speaker.
-- It never submits a complaint. You do that yourself on cybercrime.gov.in.
+- It never submits a complaint or sends a message. You do that yourself.
 
-What goes to Sarvam: the document's text, your questions and live sound. Aadhaar, PAN, phone and account numbers are hidden in text first, but names and addresses are not. Scans, photos and Word files are sent whole, only after you agree, and Sarvam's document service keeps them for 8 days.
+### The copy of the law
+
+`corpus/` holds the Consumer Protection Act 2019, Bharatiya Nyaya Sanhita, Bharatiya Nagarik Suraksha Sanhita, IT Act 2000, RERA 2016, Contract Act, Transfer of Property Act and Registration Act, taken from India Code on 28 December 2026. `npm run corpus` refreshes it; it cuts each section's full wording from the official PDF of the Act, and needs `pdftotext`. About 50 of the 1,708 sections may have only their first paragraph, mostly in the IT Act and Transfer of Property Act, and a few keep a stray footnote. State laws, rules, notifications and judgments are not in it.
+
+Court judgments need your own paid `INDIANKANOON_TOKEN` in `.env`. It has only been tested against a stand-in. Indian Kanoon requires attribution with its logo; the app shows the words "Powered by IKanoon" only, so add the logo before publishing.
+
+### On a phone
+
+`npm run phone` serves the legal screens over HTTPS to your own Wi-Fi. The browser agent and desktop apps are off there. The phone warns about the self-made certificate. Anyone with the link can use your key while it runs, and files are saved on the computer. It has not been tried on a real phone.
+
+### What leaves this computer
+
+The document's text, your questions, your story and live sound go to Sarvam. Aadhaar, PAN, phone and account numbers are hidden in text first. Names after titles such as Shri or Mrs, and labelled addresses, are also hidden; **other names and addresses are not**, and speech is sent as sound. Scans, photos and Word files are sent whole, only after you agree, and Sarvam's document service keeps them for 8 days. Your trusted person's number stays in `.data/`.
 
 Needs `poppler-utils` for PDFs, and LibreOffice for Word files.
 
-In long documents, the app first finds the parts that match your question, so answers don't depend on the model reading everything. **Listen live** still compares with the whole document, so use a short one there.
+In long documents, the app first finds the parts that match your question. **Listen live** still compares with the whole document, so use a short one there.
+
+### Newer tools, 28 December 2026
+
+`npm run eval` tries these on made-up inputs with the real API.
+
+| Test | Result |
+|---|---|
+| The 4 law questions in `npm run eval` (English, Hindi, Tamil, one with no answer), 3 runs | 12 of 12 |
+| 13 more law questions, last run. All were later used to tune the search | 12 of 13; "Can a minor make a valid contract?" quoted the wrong section |
+| Reading party, amount and date from a story, 2 stories, 3 runs | 6 of 6 |
+| Comparing two versions of a made-up gym contract, 3 runs | 3 of 3 |
+| Missing protections in a made-up lease, 8 runs | 8 of 8 |
+
+These inputs were used to tune the code, so expect worse on new ones. No lawyer has checked the routes, the trap list or the protection lists.
 
 ### Live results so far
 
@@ -156,6 +185,7 @@ The wrong size was fixed afterwards and has only been tested offline. These were
 
 ```bash
 npm test          # free: uses saved replies
+npm run eval      # uses your key: tries the legal tools
 npm run check     # uses your key: one plan and one speech round trip
 ```
 

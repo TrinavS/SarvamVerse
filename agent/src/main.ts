@@ -5,7 +5,7 @@ import { startServer } from "./server.ts";
 
 const apiKey = loadApiKey();
 const demo = await startDemoServer();
-const server = await startServer({ apiKey, profile: loadProfile(), site: demo.url });
+const server = await startServer({ apiKey, profile: loadProfile(), site: demo.url, kanoonToken: process.env.INDIANKANOON_TOKEN });
 console.log(`Open this private link in your browser:\n\n  ${server.url}\n\nPress Ctrl+C to stop.`);
 
 process.once("SIGINT", async () => {

@@ -1,13 +1,15 @@
 const hi = {
-  tabs: { home: "शुरुआत", document: "मेरा दस्तावेज़", listen: "साथ में सुनिए", scam: "धोखाधड़ी से बचाव", draft: "दस्तावेज़ लिखिए", tasks: "और काम" },
+  tabs: { home: "शुरुआत", problem: "समस्या सुलझाइए", law: "कानून जानिए", document: "मेरा दस्तावेज़", listen: "साथ में सुनिए", scam: "धोखाधड़ी से बचाव", draft: "दस्तावेज़ लिखिए", tasks: "और काम" },
+  lawExample: "जैसे: “उपभोक्ता शिकायत कितने समय में करनी होती है?”",
   about: {
+    problem: "रिफ़ंड, बैंक, बीमा, किराया या बिल्डर की समस्या: अगले कदम, सबूत और पत्र।", law: "अधिकार और कानून पूछिए, असली धारा के साथ।",
     document: "पॉलिसी या समझौता जोड़िए और अपनी भाषा में सवाल पूछिए।", listen: "कोई समझा रहा हो तो हम सुनेंगे और बताएँगे कि क्या दस्तावेज़ से अलग है।",
     scam: "धमकी भरा कॉल आया या पैसे चले गए? यहाँ मदद लीजिए।", draft: "किराया समझौता, डिपॉज़िट का पत्र या कंपनी को शिकायत।", tasks: "वेबसाइट, कैलकुलेटर, नोट और वीडियो।",
   },
   homeTitle: "साइन करने से पहले समझिए। डरने से पहले पूछिए।", homeExample: "जैसे: “किराए का समझौता बनाना है”",
   documentExample: "जैसे: “बीच में बंद करूँ तो कितना पैसा मिलेगा?”", scamExample: "जैसे: “पुलिस वाला बोलकर कोई वीडियो कॉल पर पैसे माँग रहा है”", formExample: "एक साथ कई बातें भी बता सकते हैं।",
   add: "दस्तावेज़ चुनिए", types: "PDF, Word, JPG या PNG। 20 पन्नों तक।", reading: "दस्तावेज़ पढ़ रहे हैं…", another: "दूसरा जोड़िए", forget: "हटाइए",
-  privacy: "सवालों के लिए दस्तावेज़ का टेक्स्ट Sarvam को जाता है। आधार, PAN, फ़ोन और खाता नंबर पहले छिपा दिए जाते हैं, नाम और पते नहीं।",
+  privacy: "सवालों के लिए दस्तावेज़ का टेक्स्ट Sarvam को जाता है। आधार, PAN, फ़ोन और खाता नंबर पहले छिपा दिए जाते हैं। साफ़ तौर पर लिखे कुछ नाम और पते भी, सभी नहीं।",
   sendTitle: "इस फ़ाइल को पढ़ने के लिए Sarvam को भेजना होगा", sendNote: "पूरी फ़ाइल भेजी जाएगी, जिसमें आधार जैसे नंबर भी दिखेंगे। Sarvam की दस्तावेज़ सेवा इसे 8 दिन रखती है। खर्च लगभग ₹0.50 प्रति पन्ना।",
   sendYes: "हाँ, भेजिए", no: "नहीं",
   problems: { type: "यह फ़ाइल नहीं खुल सकी। PDF, Word, JPG या PNG चुनिए।", size: "फ़ाइल 20 MB से बड़ी है।", pages: "दस्तावेज़ बहुत लंबा है। 20 पन्नों तक का चुनिए।", locked: "इस PDF पर पासवर्ड है। बिना पासवर्ड वाली फ़ाइल चुनिए।", empty: "इस फ़ाइल में कोई टेक्स्ट नहीं मिला।", scan: "" },
@@ -36,10 +38,10 @@ const hi = {
     ],
     featuresTitle: "आप क्या कर सकते हैं",
     privacyTitle: "गोपनीयता और सुरक्षा",
-    privacyText: "दस्तावेज़ का टेक्स्ट Sarvam को जाने से पहले आधार, PAN, फ़ोन और खाता नंबर छिपा दिए जाते हैं। नाम और पते नहीं छिपाए जाते। लाइव आवाज़ लिखने के लिए Sarvam को जाती है, और यह ऐप कोई रिकॉर्डिंग नहीं रखता।",
+    privacyText: "दस्तावेज़ का टेक्स्ट Sarvam को जाने से पहले आधार, PAN, फ़ोन और खाता नंबर छिपा दिए जाते हैं। कुछ साफ़ लिखे नाम और पते भी छिपते हैं, सभी नहीं। लाइव आवाज़ लिखने के लिए Sarvam को जाती है, और यह ऐप कोई रिकॉर्डिंग नहीं रखता।",
     privacyPoints: [
       "दस्तावेज़ का टेक्स्ट Sarvam को जाने से पहले आधार, PAN, फ़ोन और खाता नंबर छिपा दिए जाते हैं।",
-      "नाम और पते नहीं छिपाए जाते हैं।",
+      "कुछ साफ़ लिखे नाम और पते भी छिपते हैं, सभी नहीं।",
       "लाइव आवाज़ लिखने के लिए Sarvam को जाती है, और यह ऐप कोई रिकॉर्डिंग नहीं रखता।",
     ],
     emergencyTitle: "धोखाधड़ी में पैसे चले गए?",
@@ -50,15 +52,17 @@ const hi = {
 export type LegalText = typeof hi;
 
 const ta: LegalText = {
-  tabs: { home: "தொடக்கம்", document: "என் ஆவணம்", listen: "கூடவே கேளுங்கள்", scam: "மோசடி உதவி", draft: "ஆவணம் எழுது", tasks: "மற்ற வேலைகள்" },
+  tabs: { home: "தொடக்கம்", problem: "பிரச்சினை தீர்க்க", law: "சட்டம் அறிய", document: "என் ஆவணம்", listen: "கூடவே கேளுங்கள்", scam: "மோசடி உதவி", draft: "ஆவணம் எழுது", tasks: "மற்ற வேலைகள்" },
+  lawExample: "உதாரணம்: “நுகர்வோர் புகார் எவ்வளவு காலத்துக்குள் செய்ய வேண்டும்?”",
   about: {
+    problem: "பணத்திருப்பம், வங்கி, காப்பீடு, வாடகை, கட்டுமானப் பிரச்சினை: அடுத்த படிகள், ஆதாரம், கடிதம்.", law: "உரிமைகளையும் சட்டத்தையும் கேளுங்கள், அதிகாரப்பூர்வப் பிரிவுடன்.",
     document: "பாலிசி அல்லது ஒப்பந்தத்தைச் சேர்த்து, உங்கள் மொழியில் கேளுங்கள்.", listen: "ஒருவர் விளக்கும்போது கேட்டு, ஆவணத்திலிருந்து வேறுபடுவதைக் காட்டும்.",
     scam: "மிரட்டல் அழைப்பா? பணம் போய்விட்டதா? இங்கே உதவி பெறுங்கள்.", draft: "வாடகை ஒப்பந்தம், வைப்புத்தொகைக் கடிதம் அல்லது நிறுவனப் புகார்.", tasks: "இணையதளங்கள், கால்குலேட்டர், குறிப்புகள், வீடியோ.",
   },
   homeTitle: "கையெழுத்திடும் முன் புரிந்துகொள்ளுங்கள். பயப்படும் முன் கேளுங்கள்.", homeExample: "உதாரணம்: “வாடகை ஒப்பந்தம் வேண்டும்”",
   documentExample: "உதாரணம்: “பாதியில் நிறுத்தினால் எவ்வளவு பணம் கிடைக்கும்?”", scamExample: "உதாரணம்: “போலீஸ் என்று சொல்லி வீடியோ காலில் பணம் கேட்கிறார்கள்”", formExample: "பல விவரங்களை ஒரே நேரத்தில் சொல்லலாம்.",
   add: "ஆவணத்தைத் தேர்ந்தெடு", types: "PDF, Word, JPG அல்லது PNG. 20 பக்கங்கள் வரை.", reading: "ஆவணத்தைப் படிக்கிறது…", another: "வேறொன்றைச் சேர்", forget: "நீக்கு",
-  privacy: "கேள்விகளுக்காக ஆவணத்தின் உரை Sarvam-க்கு அனுப்பப்படும். ஆதார், PAN, தொலைபேசி, கணக்கு எண்கள் முதலில் மறைக்கப்படும். பெயர்களும் முகவரிகளும் மறைக்கப்படாது.",
+  privacy: "கேள்விகளுக்காக ஆவணத்தின் உரை Sarvam-க்கு அனுப்பப்படும். ஆதார், PAN, தொலைபேசி, கணக்கு எண்கள் முதலில் மறைக்கப்படும். தெளிவாகக் குறிக்கப்பட்ட சில பெயர்கள், முகவரிகளும்; எல்லாம் அல்ல.",
   sendTitle: "இந்தக் கோப்பைப் படிக்க Sarvam-க்கு அனுப்ப வேண்டும்", sendNote: "ஆதார் போன்ற எண்கள் உட்பட முழுக் கோப்பும் அனுப்பப்படும். Sarvam ஆவணச் சேவை அதை 8 நாட்கள் வைத்திருக்கும். பக்கத்திற்கு சுமார் ₹0.50 செலவாகும்.",
   sendYes: "ஆம், அனுப்பு", no: "வேண்டாம்",
   problems: { type: "இந்தக் கோப்பைத் திறக்க முடியவில்லை. PDF, Word, JPG அல்லது PNG தேர்ந்தெடுங்கள்.", size: "கோப்பு 20 MB-க்கு மேல் உள்ளது.", pages: "ஆவணம் மிக நீளமானது. 20 பக்கங்கள் வரை தேர்ந்தெடுங்கள்.", locked: "இந்த PDF-க்கு கடவுச்சொல் உள்ளது. கடவுச்சொல் இல்லாத கோப்பைத் தேர்ந்தெடுங்கள்.", empty: "இந்தக் கோப்பில் உரை எதுவும் இல்லை.", scan: "" },
@@ -87,10 +91,10 @@ const ta: LegalText = {
     ],
     featuresTitle: "நீங்கள் செய்யக்கூடியவை",
     privacyTitle: "தனியுரிமை மற்றும் பாதுகாப்பு",
-    privacyText: "ஆவண உரை Sarvam-க்கு அனுப்பப்படும் முன் ஆதார், PAN, தொலைபேசி மற்றும் வங்கிக் கணக்கு எண்கள் மறைக்கப்படும். பெயர்களும் முகவரிகளும் மறைக்கப்படாது. நேரடி ஒலி எழுத்தாக மாற்ற Sarvam-க்கு செல்லும்; இந்தச் செயலி பதிவைச் சேமிப்பதில்லை.",
+    privacyText: "ஆவண உரை Sarvam-க்கு அனுப்பப்படும் முன் ஆதார், PAN, தொலைபேசி மற்றும் வங்கிக் கணக்கு எண்கள் மறைக்கப்படும். சில பெயர்கள், முகவரிகள் மட்டுமே மறைக்கப்படும். நேரடி ஒலி எழுத்தாக மாற்ற Sarvam-க்கு செல்லும்; இந்தச் செயலி பதிவைச் சேமிப்பதில்லை.",
     privacyPoints: [
       "ஆவண உரை Sarvam-க்கு அனுப்பப்படும் முன் ஆதார், PAN, தொலைபேசி மற்றும் கணக்கு எண்கள் மறைக்கப்படும்.",
-      "பெயர்களும் முகவரிகளும் மறைக்கப்படாது.",
+      "சில பெயர்கள், முகவரிகள் மட்டுமே மறைக்கப்படும்.",
       "நேரடி ஒலி எழுத்தாக மாற்ற Sarvam-க்கு செல்லும்; இந்தச் செயலி எந்தப் பதிவையும் சேமிப்பதில்லை.",
     ],
     emergencyTitle: "மோசடியில் பணம் இழந்தீர்களா?",
@@ -100,15 +104,17 @@ const ta: LegalText = {
 };
 
 const en: LegalText = {
-  tabs: { home: "Home", document: "My document", listen: "Listen live", scam: "Scam help", draft: "Write a document", tasks: "Other tasks" },
+  tabs: { home: "Home", problem: "Solve a problem", law: "Know the law", document: "My document", listen: "Listen live", scam: "Scam help", draft: "Write a document", tasks: "Other tasks" },
+  lawExample: "For example: “How long do I have to file a consumer complaint?”",
   about: {
+    problem: "Refund, bank, insurance, rent or builder trouble: next steps, evidence and the letter.", law: "Ask about your rights, with the official section shown.",
     document: "Add a policy or contract and ask about it in your language.", listen: "While someone explains it, see what doesn't match the document.",
     scam: "Threatening call, or money gone? Get help here.", draft: "Rent agreement, deposit letter or complaint to a company.", tasks: "Websites, calculator, notes and videos.",
   },
   homeTitle: "Understand it before you sign. Ask before you panic.", homeExample: "For example: “I need a rent agreement”",
   documentExample: "For example: “How much do I get if I stop early?”", scamExample: "For example: “Someone says he's police and wants money on a video call”", formExample: "You can give several details at once.",
   add: "Choose a document", types: "PDF, Word, JPG or PNG. Up to 20 pages.", reading: "Reading the document…", another: "Add another", forget: "Remove",
-  privacy: "To answer questions, the document's text goes to Sarvam. Aadhaar, PAN, phone and account numbers are hidden first. Names and addresses are not.",
+  privacy: "To answer questions, the document's text goes to Sarvam. Aadhaar, PAN, phone and account numbers are hidden first, and some clearly marked names and addresses, but not all.",
   sendTitle: "This file has to go to Sarvam to be read", sendNote: "The whole file is sent, including numbers such as Aadhaar. Sarvam's document service keeps it for 8 days. It costs about ₹0.50 a page.",
   sendYes: "Yes, send it", no: "No",
   problems: { type: "This file couldn't be opened. Choose a PDF, Word, JPG or PNG file.", size: "The file is larger than 20 MB.", pages: "The document is too long. Choose one with up to 20 pages.", locked: "This PDF has a password. Choose a copy without one.", empty: "No text was found in this file.", scan: "" },
@@ -137,10 +143,10 @@ const en: LegalText = {
     ],
     featuresTitle: "What you can do",
     privacyTitle: "Privacy & safety",
-    privacyText: "Aadhaar, PAN, phone and account numbers are hidden before document text goes to Sarvam. Names and addresses are not. Live audio goes to Sarvam to be transcribed, and the app keeps no recording.",
+    privacyText: "Aadhaar, PAN, phone and account numbers are hidden before document text goes to Sarvam. Only some clearly marked names and addresses are. Live audio goes to Sarvam to be transcribed, and the app keeps no recording.",
     privacyPoints: [
       "Aadhaar, PAN, phone and account numbers are hidden before document text goes to Sarvam.",
-      "Names and addresses are not hidden.",
+      "Only some clearly marked names and addresses are hidden.",
       "Live audio goes to Sarvam to be transcribed, and the app keeps no recording.",
     ],
     emergencyTitle: "Lost money to fraud?",

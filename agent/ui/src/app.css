@@ -836,6 +836,12 @@ textarea { width: 100%; padding: 10px 14px; border: 1px solid rgba(15, 23, 42, 0
 .lp-footer { padding-top: var(--s-3); border-top: 1px solid var(--line); color: var(--muted); font-size: var(--text-sm); }
 
 /* Responsive breakpoints: 1920, 1366, 768, 390px */
+@media (min-width: 1181px) and (max-width: 1700px) {
+  .topbar-inner { flex-wrap: wrap; row-gap: 8px; }
+  .languages { margin-left: auto; }
+  nav { order: 4; width: 100%; justify-content: center; flex-wrap: wrap; }
+}
+
 @media (max-width: 1320px) {
   nav button { padding: 6px 10px; font-size: 0.8125rem; }
 }
@@ -860,6 +866,9 @@ textarea { width: 100%; padding: 10px 14px; border: 1px solid rgba(15, 23, 42, 0
   nav button { text-align: left; border-radius: var(--r-card); color: var(--ink); }
   nav button:hover:not(:disabled) { background: rgba(15, 23, 42, 0.06); color: var(--ink); }
   nav button[aria-current="page"] { background: var(--blue-soft); color: var(--blue); box-shadow: none; }
+}
+
+@media (max-width: 1180px) {
   .lp-hero-centered { grid-template-columns: 1fr; padding: var(--s-4) var(--gutter) var(--s-6); }
   .lp-floats-left, .lp-floats-right { display: none; }
 }
@@ -895,3 +904,19 @@ textarea { width: 100%; padding: 10px 14px; border: 1px solid rgba(15, 23, 42, 0
     animation-duration: 0.01ms !important;
   }
 }
+
+/* Law, problem, comparison and trusted-person screens */
+.facts label { display: grid; gap: 4px; margin-bottom: 10px; }
+.facts input, .facts select { width: 100%; min-width: 0; }
+.route li { margin-bottom: 14px; }
+.route a { margin-right: 12px; }
+.checklist { list-style: none; padding: 0; }
+.suggest { border-left: 3px solid currentColor; padding-left: 10px; margin-top: 8px; }
+a.button { display: inline-block; padding: 8px 14px; border: 1px solid currentColor; border-radius: 8px; color: inherit; text-decoration: none; }
+mark { border-radius: 3px; padding: 0 2px; }
+.languages select { max-width: 8.5rem; }
+@media (max-width: 640px) {
+  .choices { flex-wrap: wrap; }
+  blockquote, .clause { overflow-wrap: anywhere; }
+}
+.facts select { padding: 10px 14px; border: 1px solid var(--line); border-radius: 14px; background: #ffffff; font: inherit; color: var(--ink); }

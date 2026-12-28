@@ -4,7 +4,7 @@
 
   /** canSkip: a scan may also be added without being read. */
   let { path, query = {}, label, l, language, canSkip = false }: {
-    path: "/notice" | "/case"; query?: Record<string, string>; label: string; l: LegalText; language: string; canSkip?: boolean;
+    path: "/notice" | "/case" | "/compare"; query?: Record<string, string>; label: string; l: LegalText; language: string; canSkip?: boolean;
   } = $props();
   const w = $derived(toolText(language));
   let file = $state<File | null>(null);

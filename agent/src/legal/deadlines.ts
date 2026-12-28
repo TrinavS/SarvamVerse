@@ -156,7 +156,7 @@ export function calendar(deadlines: Deadline[], documentName: string, now = new 
       "BEGIN:VEVENT", `UID:${stamp}-${id}@sarvamverse.local`, `DTSTAMP:${stamp}`,
       `DTSTART;VALUE=DATE:${date!.replaceAll("-", "")}`, `DTEND;VALUE=DATE:${addTime(date!, 1, "days").replaceAll("-", "")}`,
       ...(monthly ? [`RRULE:FREQ=MONTHLY;BYMONTHDAY=${day > 28 ? -1 : day}`] : []),
-      `SUMMARY:${clean(what)}`, `DESCRIPTION:${clean(`${documentName}, ${page}: "${quote}"`)}`,
+      `SUMMARY:${clean(what)}`, `DESCRIPTION:${clean(quote ? `${documentName}, ${page}: "${quote}"` : documentName)}`,
       ...[["-P6DT15H"], ["-PT15H"]].flatMap(([trigger]) => ["BEGIN:VALARM", "ACTION:DISPLAY", `DESCRIPTION:${clean(what)}`, `TRIGGER:${trigger}`, "END:VALARM"]),
       "END:VEVENT",
     ];

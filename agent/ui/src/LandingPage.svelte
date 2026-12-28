@@ -69,6 +69,28 @@
     <section class="lp-section">
       <h2>{l.landing.featuresTitle}</h2>
       <div class="bento-grid">
+        <button type="button" class="bento-card" onclick={() => openApp("problem")}>
+          <div class="bento-head">
+            <span class="bento-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path d="M9 11l2 2 4-4m-10-5h14v16H5V4Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>
+            </span>
+            <span class="card-arrow" aria-hidden="true">→</span>
+          </div>
+          <strong>{l.tabs.problem}</strong>
+          <span class="bento-desc">{l.about.problem}</span>
+        </button>
+
+        <button type="button" class="bento-card" onclick={() => openApp("law")}>
+          <div class="bento-head">
+            <span class="bento-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path d="M12 4v16m-7 0h14M5 8h14M5 8l-3 6h6L5 8Zm14 0-3 6h6l-3-6Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>
+            </span>
+            <span class="card-arrow" aria-hidden="true">→</span>
+          </div>
+          <strong>{l.tabs.law}</strong>
+          <span class="bento-desc">{l.about.law}</span>
+        </button>
+
         <button type="button" class="bento-card bento-lg" onclick={() => openApp("document")}>
           <div class="bento-head">
             <span class="bento-icon" aria-hidden="true">

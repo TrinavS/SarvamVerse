@@ -1,3 +1,4 @@
+import { buildExtraLegal } from "./extra-languages.ts";
 const hi = {
   tabs: { home: "शुरुआत", problem: "समस्या सुलझाइए", law: "कानून जानिए", document: "मेरा दस्तावेज़", listen: "साथ में सुनिए", scam: "धोखाधड़ी से बचाव", draft: "दस्तावेज़ लिखिए", tasks: "और काम" },
   lawExample: "जैसे: “उपभोक्ता शिकायत कितने समय में करनी होती है?”",
@@ -26,6 +27,8 @@ const hi = {
   threatSection: "1. अभी धमकी मिल रही है", noticeSection: "2. कोई नोटिस या समन मिला है", moneySection: "3. पैसे चले गए हैं",
   helplineLabel: "राष्ट्रीय साइबर हेल्पलाइन", helplineNumber: "1930", portalUrl: "cybercrime.gov.in",
   menuLabel: "मेनू",
+  moreLabel: "और",
+  advanced: "उन्नत विकल्प",
   landing: {
     heroSub: "भारत में दस्तावेज़ समझने, धोखाधड़ी पहचानने और अपनी भाषा में पत्र लिखने के लिए एक शांत, सुरक्षित सहायक।",
     startTalking: "बात करना शुरू करें",
@@ -79,6 +82,8 @@ const ta: LegalText = {
   threatSection: "1. இப்போது மிரட்டல் வருகிறது", noticeSection: "2. நோட்டீஸ் அல்லது சம்மன் வந்துள்ளது", moneySection: "3. பணம் போய்விட்டது",
   helplineLabel: "தேசிய சைபர் உதவி எண்", helplineNumber: "1930", portalUrl: "cybercrime.gov.in",
   menuLabel: "பட்டியல்",
+  moreLabel: "மேலும்",
+  advanced: "கூடுதல் அமைப்புகள்",
   landing: {
     heroSub: "இந்தி, தமிழ் மற்றும் ஆங்கிலத்தில் ஆவணங்களைப் புரிந்துகொள்ள, மோசடிகளைக் கண்டறிய மற்றும் கடிதங்கள் எழுத உதவும் எளிய துணை.",
     startTalking: "பேசத் தொடங்குங்கள்",
@@ -131,6 +136,8 @@ const en: LegalText = {
   threatSection: "1. Being threatened now", noticeSection: "2. Got a notice or summons", moneySection: "3. Lost money",
   helplineLabel: "National Cyber Crime Helpline", helplineNumber: "1930", portalUrl: "cybercrime.gov.in",
   menuLabel: "Menu",
+  moreLabel: "More",
+  advanced: "Advanced",
   landing: {
     heroSub: "Understand policies, spot scam calls and write letters in Hindi, Tamil and English with Sarvam AI.",
     startTalking: "Start talking",
@@ -156,3 +163,4 @@ const en: LegalText = {
 };
 
 export const LEGAL: Record<string, LegalText> = { "hi-IN": hi, "ta-IN": ta, "en-IN": en };
+Object.assign(LEGAL, buildExtraLegal(en));

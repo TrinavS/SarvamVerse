@@ -9,7 +9,7 @@
   import Notice from "./Notice.svelte";
 
   let { desk, l, language, send, focus }: { desk: Desk; l: LegalText; language: string; send: (message: FromUi) => void; focus: () => void } = $props();
-  const guide = $derived(GUIDANCE[language]!);
+  const guide = $derived(GUIDANCE[language] ?? GUIDANCE["en-IN"]!);
 </script>
 
 {#if desk.form?.kind === "report"}
@@ -32,12 +32,6 @@
   </section>
 
   <section class="scam-section">
-    <h2>{moreText(language).trusted}</h2>
-    <p class="reason">{moreText(language).trustedNote}</p>
-    <Contact {desk} {language} {send} />
-  </section>
-
-  <section class="scam-section">
     <h2>{l.noticeSection}</h2>
     <Notice {desk} {l} {language} {send} />
   </section>
@@ -56,4 +50,10 @@
     </div>
     <p class="reason">{guide.notLost} <a class="text-link" href={LINKS.chakshu} target="_blank" rel="noreferrer">{l.chakshu} ↗</a></p>
   </section>
+
+  <details class="scam-section trusted-details" open={!!desk.contact}>
+    <summary class="trusted-summary">{moreText(language).trusted}</summary>
+    <p class="reason">{moreText(language).trustedNote}</p>
+    <Contact {desk} {language} {send} />
+  </details>
 {/if}

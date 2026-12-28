@@ -1,3 +1,4 @@
+import { buildExtraText } from "./extra-languages.ts";
 const hi = {
   hold: "टैप करके बोलिए", opening: "रुकिए, माइक चालू हो रहा है…", listening: "सुन रहे हैं… बोलने के बाद फिर टैप कीजिए", thinking: "समझ रहे हैं…",
   working: "काम चल रहा है", example: "जैसे: “मेरी माँ के लिए यह फ़ॉर्म भर दो”",
@@ -99,3 +100,4 @@ export const TEXT: Record<string, Text> = {
     disabledEmpty: "Type something to send.",
   },
 };
+Object.assign(TEXT, buildExtraText(TEXT["en-IN"]!));

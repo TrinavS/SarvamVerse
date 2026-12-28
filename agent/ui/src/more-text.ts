@@ -1,3 +1,4 @@
+import { buildExtraMore } from "./extra-languages.ts";
 /** Words for the law, problem, comparison and alert screens. */
 const en = {
   lawLead: "Ask about your rights in your language. Answers come only from a copy of these central Acts, with the official words shown.",
@@ -54,7 +55,8 @@ const ta: typeof en = {
 };
 
 export type MoreText = typeof en;
-export const moreText = (language: string): MoreText => (language === "hi-IN" ? hi : language === "ta-IN" ? ta : en);
+const EXTRA_MORE = buildExtraMore(en);
+export const moreText = (language: string): MoreText => (language === "hi-IN" ? hi : language === "ta-IN" ? ta : (EXTRA_MORE as Record<string, MoreText>)[language] ?? en);
 
 /** Sarvam's voice also speaks these. */
 export const OTHER_LANGUAGES = [["bn-IN", "বাংলা"], ["te-IN", "తెలుగు"], ["mr-IN", "मराठी"], ["gu-IN", "ગુજરાતી"], ["kn-IN", "ಕನ್ನಡ"], ["ml-IN", "മലയാളം"], ["pa-IN", "ਪੰਜਾਬੀ"], ["od-IN", "ଓଡ଼ିଆ"]] as const;

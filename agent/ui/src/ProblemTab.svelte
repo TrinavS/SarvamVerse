@@ -30,7 +30,6 @@
 {#if !desk.problem_}
   <div class="empty-panel empty-centered">
     <p class="summary">{w.problemLead}</p>
-    <p class="reason">{w.problemExample}</p>
   </div>
 {:else}
   {const plan = $derived(desk.problem_.plan)}
@@ -74,4 +73,3 @@
     {#each law as item}<details><summary>{item.act} · {w.section} {item.section}: {item.title}</summary><p class="clause">{item.text}</p></details>{/each}
   {/if}
 {/if}
-<p class="reason">{GUIDANCE[language]!.notAdvice}</p>

@@ -12,7 +12,7 @@
   let picks = $state<number[]>([]);
   $effect(() => { void desk.findings; picks = []; });
   const count = (verdict: string) => desk.lines.reduce((sum, { checks }) => sum + checks.filter((check) => check.verdict === verdict).length, 0);
-  const guide = $derived(GUIDANCE[language]!);
+  const guide = $derived(GUIDANCE[language] ?? GUIDANCE["en-IN"]!);
 </script>
 
 {#if desk.lines.length || desk.partial || desk.liveError || desk.summary || desk.findings.length || desk.scam}
@@ -71,4 +71,3 @@
     <p class="reason">{desk.document ? `${l.withDocument} ${desk.document.name}` : l.withoutDocument}</p>
   </div>
 {/if}
-{#if desk.document}<p class="reason">{guide.notAdvice}</p>{/if}

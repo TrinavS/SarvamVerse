@@ -2,15 +2,18 @@
   import type { Desk } from "./desk.svelte.ts";
   import type { LegalText } from "./legal-text.ts";
   import type { FromUi } from "../../src/protocol.ts";
-  import { GUIDANCE } from "../../src/legal/guidance.ts";
   import { moreText } from "./more-text.ts";
 
-  let { desk, l, language, send }: { desk: Desk; l: LegalText; language: string; send: (message: FromUi) => void } = $props();
+  let { desk, l, language, retryLabel, send }: { desk: Desk; l: LegalText; language: string; retryLabel: string; send: (message: FromUi) => void } = $props();
   const w = $derived(moreText(language));
 </script>
 
-{#if desk.thinking}<p class="summary" role="status">{l.thinking}</p>{/if}
-{#if !desk.law}
+{#if desk.thinking}
+  <div class="empty-panel empty-centered" role="status">
+    <span class="spinner" aria-hidden="true"></span>
+    <p class="summary">{l.thinking}</p>
+  </div>
+{:else if !desk.law}
   <div class="empty-panel empty-centered">
     <p class="summary">{w.lawLead}</p>
     <p class="reason">{w.lawNote}</p>
@@ -18,7 +21,11 @@
 {:else}
   <article class="answer">
     <p class="reason">{desk.law.question}</p>
-    {#if !desk.law.answer}<p class="notice" role="alert">{w.planFailed}</p>
+    {#if !desk.law.answer}
+      <div class="law-error" role="alert">
+        <p class="notice">{w.planFailed}</p>
+        <button type="button" class="btn-secondary" onclick={() => { desk.thinking = true; send({ type: "text", text: desk.law!.question, replyTo: null }); }}>{retryLabel}</button>
+      </div>
     {:else if desk.law.answer.found}
       <p class="summary">{desk.law.answer.text}</p>
       <p class="notice">{w.check}</p>
@@ -47,4 +54,3 @@
     {:else if desk.judgments === null}<p class="notice" role="alert">{w.judgmentsNone}</p>{/if}
   {/if}
 {/if}
-<p class="reason">{GUIDANCE[language]!.notAdvice}</p>

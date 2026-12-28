@@ -107,15 +107,16 @@ export async function startServer(options: ServerOptions) {
       return;
     }
     if (session) {
-      socket.end("HTTP/1.1 409 Conflict\r\n\r\n");
-      return;
+      const previous = session;
+      session = null;
+      void previous.close();
     }
     sockets.handleUpgrade(request, socket, head, (ws) => {
       const current = new Session(ws, options);
       session = current;
       ws.on("close", () => {
         // Nobody can see or stop the agent any more, so stop it.
-        session = null;
+        if (session === current) session = null;
         void current.close();
       });
     });

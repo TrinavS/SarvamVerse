@@ -123,7 +123,6 @@
     <ul class="points">{#each desk.points as point}<li>{point.text}<blockquote>{point.quote}<cite>{l.page} {point.page}</cite></blockquote></li>{/each}</ul>
   {/if}
   <details><summary>{l.whole}</summary>{#each desk.document.clauses as clause}<p class="clause">{clause.text}</p>{/each}</details>
-  <p class="reason">{GUIDANCE[language]!.notAdvice}</p>
 {:else if !reading && desk.problem !== "scan"}
   <div
     class={["drop", { dragging }]}

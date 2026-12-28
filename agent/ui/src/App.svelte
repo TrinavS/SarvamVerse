@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { TABS, type FromUi, type Tab, type ToUi } from "../../src/protocol.ts";
+  import { FORMS } from "../../src/legal/fields.ts";
   import { GUIDANCE } from "../../src/legal/guidance.ts";
   import { phraseLanguage } from "../../src/phrases.ts";
   import Contact from "./Contact.svelte";
@@ -48,10 +49,15 @@
 
   let route = $state<"landing" | "app">(location.pathname === "/" ? "landing" : "app");
   let menuOpen = $state(false);
+  let moreOpen = $state(false);
+  let langOpen = $state(false);
   let scrolled = $state(false);
   let reconnecting = $state(false);
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
   let retryCount = 0;
+
+  const PRIMARY_TABS: readonly Tab[] = ["home", "problem", "law", "document", "scam"];
+  const MORE_TABS: readonly Tab[] = ["listen", "draft", "tasks"];
 
   const desk = new Desk();
   let told = $state(false);
@@ -59,27 +65,36 @@
   let speakEnd = $state(false);
   let stopSound: (() => void) | null = null;
 
-  /** The screens' language. Other languages are only for speaking and answers. */
-  const ui = $derived(phraseLanguage(language));
+  /** The screens' language. All 11 UI languages are supported; guidance falls back to English if needed. */
+  const ui = $derived(language in TEXT ? language : phraseLanguage(language));
   const t = $derived(TEXT[ui]!);
   const l = $derived(LEGAL[ui]!);
-  const guide = $derived(GUIDANCE[ui]!);
+  const guide = $derived(GUIDANCE[ui] ?? GUIDANCE["en-IN"]!);
   const example = $derived(
     desk.tab === "home" ? l.homeExample : desk.tab === "problem" ? moreText(ui).problemExample : desk.tab === "law" ? l.lawExample : desk.tab === "document" ? l.documentExample
-    : (desk.tab === "scam" || desk.tab === "draft") && desk.form ? l.formExample
+    : desk.tab === "draft" && desk.form ? l.formExample
     : desk.tab === "scam" ? l.scamExample : desk.tab === "draft" ? l.homeExample
     : site.startsWith("app:") ? t.appExample[site.slice(4)] : site.includes("wikipedia.org") ? t.wikiExample : t.example);
   const replyTo = $derived(approval?.id ?? script?.id ?? question?.id ?? null);
   const micDisabledReason = $derived(!connected ? t.disabledOffline : waiting ? t.disabledWait : "");
   const sendDisabledReason = $derived(!connected ? t.disabledOffline : !typed.trim() ? t.disabledEmpty : "");
   const listenDisabledReason = $derived(!connected ? t.disabledOffline : !told ? l.consentRequired : "");
+  const uiIndex = $derived(ui === "hi-IN" ? 1 : ui === "ta-IN" ? 2 : 0);
+  const activeFormTitle = $derived(
+    (desk.tab === "draft" && desk.form && desk.form.kind !== "report") || (desk.tab === "scam" && desk.form?.kind === "report")
+      ? FORMS[desk.form.kind].title[uiIndex]
+      : null
+  );
+  const selectedOtherLang = $derived(OTHER_LANGUAGES.find(([code]) => code === language)?.[1] ?? null);
   const pageTitle = $derived(
-    desk.tab === "home" ? l.homeTitle
-    : desk.tab === "document" ? (desk.document ? desk.document.name : l.tabs.document)
-    : desk.tab === "listen" ? (desk.live === "on" ? l.listening : l.tabs.listen)
-    : desk.tab === "scam" ? l.tabs.scam
-    : desk.tab === "draft" ? l.choose
-    : l.tabs[desk.tab]
+    activeFormTitle ?? (
+      desk.tab === "home" ? l.homeTitle
+      : desk.tab === "document" ? (desk.document ? desk.document.name : l.tabs.document)
+      : desk.tab === "listen" ? (desk.live === "on" ? l.listening : l.tabs.listen)
+      : desk.tab === "scam" ? l.tabs.scam
+      : desk.tab === "draft" ? l.choose
+      : l.tabs[desk.tab]
+    )
   );
   let typeBox = $state<HTMLInputElement>();
   const player = new Audio();
@@ -325,6 +340,12 @@
   onpointerup={release}
   onpointercancel={() => stopRecording()}
   onblur={() => stopRecording()}
+  onkeydown={(event) => { if (event.key === "Escape") { moreOpen = false; langOpen = false; menuOpen = false; } }}
+  onclick={(event) => {
+    const target = event.target as HTMLElement | null;
+    if (!target?.closest(".nav-more")) moreOpen = false;
+    if (!target?.closest(".lang-more")) langOpen = false;
+  }}
 />
 
 <div class={["backdrop", { "is-landing": route === "landing" }]} aria-hidden="true"></div>
@@ -352,9 +373,45 @@
     </button>
 
     <nav id="primary-nav" class={{ open: menuOpen }} aria-label="Primary">
-      {#each TABS as tab}
+      {#each PRIMARY_TABS as tab}
         <button
           type="button"
+          class="nav-item"
+          aria-current={route === "app" && desk.tab === tab ? "page" : undefined}
+          onclick={() => { moreOpen = false; openTab(tab); }}
+        >{l.tabs[tab]}</button>
+      {/each}
+
+      <div class="nav-more">
+        <button
+          type="button"
+          class="nav-more-btn"
+          aria-haspopup="menu"
+          aria-expanded={moreOpen}
+          aria-current={route === "app" && MORE_TABS.includes(desk.tab) ? "page" : undefined}
+          onclick={() => { moreOpen = !moreOpen; }}
+        >
+          <span>{l.moreLabel}</span>
+          <span class="caret" aria-hidden="true">▾</span>
+        </button>
+        {#if moreOpen}
+          <div class="nav-dropdown" role="menu">
+            {#each MORE_TABS as tab}
+              <button
+                type="button"
+                role="menuitem"
+                aria-current={route === "app" && desk.tab === tab ? "page" : undefined}
+                onclick={() => { moreOpen = false; openTab(tab); }}
+              >{l.tabs[tab]}</button>
+            {/each}
+          </div>
+        {/if}
+      </div>
+
+      {#each MORE_TABS as tab}
+        <button
+          type="button"
+          class="nav-mobile-only"
           aria-current={route === "app" && desk.tab === tab ? "page" : undefined}
           onclick={() => openTab(tab)}
         >{l.tabs[tab]}</button>
@@ -364,14 +421,36 @@
     <div class="languages" role="group" aria-label="Language">
       {#each [["hi-IN", "हिन्दी"], ["ta-IN", "தமிழ்"], ["en-IN", "English"]] as [code, name]}
         <button type="button" aria-pressed={language === code}
-          onclick={() => { language = code!; document.documentElement.lang = code!; saveSettings(); }}>{name}</button>
+          onclick={() => { language = code!; langOpen = false; document.documentElement.lang = code!; saveSettings(); }}>{name}</button>
       {/each}
-      <select aria-label={moreText(ui).otherLanguages} title={moreText(ui).otherNote}
-        value={OTHER_LANGUAGES.some(([code]) => code === language) ? language : ""}
-        onchange={(event) => { language = event.currentTarget.value || "en-IN"; document.documentElement.lang = language; saveSettings(); }}>
-        <option value="">{moreText(ui).otherLanguages}</option>
-        {#each OTHER_LANGUAGES as [code, name]}<option value={code}>{name}</option>{/each}
-      </select>
+      <div class="lang-more">
+        <button
+          type="button"
+          class="lang-more-btn"
+          aria-haspopup="listbox"
+          aria-expanded={langOpen}
+          aria-pressed={!!selectedOtherLang}
+          aria-label={moreText(ui).otherLanguages}
+          title={moreText(ui).otherNote}
+          onclick={() => { langOpen = !langOpen; }}
+        >
+          <span>{selectedOtherLang ?? moreText(ui).otherLanguages}</span>
+          <span class="caret" aria-hidden="true">▾</span>
+        </button>
+        {#if langOpen}
+          <div class="lang-menu" role="listbox" aria-label={moreText(ui).otherLanguages}>
+            {#each OTHER_LANGUAGES as [code, name]}
+              <button
+                type="button"
+                role="option"
+                aria-selected={language === code}
+                onclick={() => { language = code; langOpen = false; document.documentElement.lang = code; saveSettings(); }}
+              >{name}</button>
+            {/each}
+            <p class="lang-menu-note">{moreText(ui).otherNote}</p>
+          </div>
+        {/if}
+      </div>
     </div>
   </div>
 </header>
@@ -381,6 +460,9 @@
 {:else}
 <div class="app-header">
   <h1 class="page-title">{pageTitle}</h1>
+  {#if activeFormTitle}
+    <button type="button" class="btn-secondary" onclick={() => send({ type: "form-close" })}>{l.back}</button>
+  {/if}
 </div>
 <main>
   <section class="talk">
@@ -441,35 +523,6 @@
       <button disabled={!connected || !typed.trim()} title={sendDisabledReason}>{t.send}</button>
     </form>
     {#if sendDisabledReason && !connected}<p class="disabled-hint">{sendDisabledReason}</p>{/if}
-
-    {#if desk.tab === "tasks"}
-    <button type="button" class="make-video" disabled={!connected || running || site.startsWith("app:")}
-      onclick={() => { typed = t.videoRequest; typeBox?.focus(); }}>{t.makeVideo}</button>
-    {#if !site.startsWith("app:")}
-    <details class="how" open={!!notes}><summary>{t.howLabel}</summary>
-      <textarea rows="4" maxlength="12000" aria-label={t.howLabel} bind:value={notes} onchange={saveSettings}></textarea>
-      <p>{t.howNote}</p>
-      <label class="pick">{t.howFile}<input type="file" accept=".md,.txt,.pdf,text/plain,application/pdf" onchange={(event) => addNotes(event.currentTarget)} /></label>
-    </details>
-    {/if}
-
-    <div class="settings">
-      <div class="sites">
-        <button type="button" disabled={running} aria-pressed={site === demoSite} onclick={() => pickSite(demoSite)}>{t.form}</button>
-        <button type="button" disabled={running} aria-pressed={site.includes("wikipedia.org")}
-          onclick={() => pickSite("https://en.wikipedia.org/wiki/Main_Page")}>{t.wiki}</button>
-        {#each [["Calculator", t.calculator], ["Notes", t.notes], ["Clocks", t.clocks]] as [name, label]}
-          <button type="button" disabled={running} aria-pressed={site === `app:${name}`} onclick={() => pickSite(`app:${name}`)}>{label}</button>
-        {/each}
-      </div>
-      <label>{t.site}<input value={site.startsWith("app:") ? "" : site} disabled={running} spellcheck="false" placeholder="example.com"
-        onchange={(event) => pickSite(event.currentTarget.value.trim() || demoSite)} /></label>
-      <label class="switch"><input type="checkbox" bind:checked={readBack} onchange={saveSettings} />{t.readBack}</label>
-      <p>{t.readBackNote}</p>
-      <label class="switch"><input type="checkbox" bind:checked={showWindow} onchange={saveSettings} disabled={running} />{t.showWindow}</label>
-      <p>{t.showWindowNote}</p>
-    </div>
-    {/if}
     {/if}
   </section>
 
@@ -506,17 +559,50 @@
         {/each}
       </div>
     {:else if desk.tab === "problem"}<ProblemTab {desk} {l} language={ui} {send} />
-    {:else if desk.tab === "law"}<LawTab {desk} {l} language={ui} {send} />
+    {:else if desk.tab === "law"}<LawTab {desk} {l} language={ui} retryLabel={t.retry} {send} />
     {:else if desk.tab === "document"}<DocumentTab {desk} {l} language={ui} {send} />
     {:else if desk.tab === "listen"}<ListenTab {desk} {l} language={ui} {send} />
     {:else if desk.tab === "scam"}<ScamTab {desk} {l} language={ui} {send} focus={() => typeBox?.focus()} />
     {:else if desk.tab === "draft"}<DraftTab {desk} {l} language={ui} {send} />
     {:else}
+    <div class="tasks-panel">
+      <div class="sites">
+        <button type="button" disabled={running} aria-pressed={site === demoSite} onclick={() => pickSite(demoSite)}>{t.form}</button>
+        <button type="button" disabled={running} aria-pressed={site.includes("wikipedia.org")}
+          onclick={() => pickSite("https://en.wikipedia.org/wiki/Main_Page")}>{t.wiki}</button>
+        {#each [["Calculator", t.calculator], ["Notes", t.notes], ["Clocks", t.clocks]] as [name, label]}
+          <button type="button" disabled={running} aria-pressed={site === `app:${name}`} onclick={() => pickSite(`app:${name}`)}>{label}</button>
+        {/each}
+      </div>
+
+      <div class="choices">
+        <button type="button" class="make-video" disabled={!connected || running || site.startsWith("app:")}
+          onclick={() => { typed = t.videoRequest; typeBox?.focus(); }}>{t.makeVideo}</button>
+      </div>
+
+      {#if !site.startsWith("app:")}
+        <details class="how" open={!!notes}><summary>{t.howLabel}</summary>
+          <textarea rows="4" maxlength="12000" aria-label={t.howLabel} bind:value={notes} onchange={saveSettings}></textarea>
+          <p>{t.howNote}</p>
+          <label class="pick">{t.howFile}<input type="file" accept=".md,.txt,.pdf,text/plain,application/pdf" onchange={(event) => addNotes(event.currentTarget)} /></label>
+        </details>
+      {/if}
+
+      <details class="advanced-settings">
+        <summary>{l.advanced}</summary>
+        <div class="settings">
+          <label>{t.site}<input value={site.startsWith("app:") ? "" : site} disabled={running} spellcheck="false" placeholder="example.com"
+            onchange={(event) => pickSite(event.currentTarget.value.trim() || demoSite)} /></label>
+          <label class="switch"><input type="checkbox" bind:checked={readBack} onchange={saveSettings} />{t.readBack}</label>
+          <p>{t.readBackNote}</p>
+          <label class="switch"><input type="checkbox" bind:checked={showWindow} onchange={saveSettings} disabled={running} />{t.showWindow}</label>
+          <p>{t.showWindowNote}</p>
+        </div>
+      </details>
+    </div>
+
     {#if !running && !result && !approval && !script && !question && !view && !steps.length}
-      <div class="empty-panel empty-centered">
-        <svg class="empty-icon" viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M4 5h6v6H4V5Zm10 0h6v6h-6V5ZM4 15h6v6H4v-6Zm10 3h6m-3-3v6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
-        </svg>
+      <div class="empty-panel">
         <p class="summary">{l.about.tasks}</p>
         <p class="reason">{example}</p>
       </div>
@@ -591,6 +677,9 @@
     {#if stats}
       <p class="stats">{stats.modelCalls} model calls · {stats.inputTokens + stats.outputTokens} tokens · {(stats.sarvamMs / 1000).toFixed(1)} s Sarvam time</p>
     {/if}
+    {/if}
+    {#if desk.tab !== "home"}
+      <p class="reason not-advice">{guide.notAdvice}</p>
     {/if}
   </section>
 </main>

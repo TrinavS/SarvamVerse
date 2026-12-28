@@ -1,5 +1,6 @@
 import { chromium, type Browser, type BrowserContext, type ElementHandle, type Page } from "playwright";
 import type { Action } from "./actions.ts";
+import { egressProxy } from "./egress.ts";
 import { isBlockedHostname, isPublicWebsiteHost } from "./netguard.ts";
 import type { Surface } from "./surface.ts";
 import { isAllowedUrl, isSensitive } from "./safety.ts";
@@ -83,7 +84,12 @@ export class AgentBrowser implements Surface {
   static async open(startUrl: string, options: { headless?: boolean; allowedHosts?: string[]; publicOnly?: boolean } = {}) {
     const hosts = new Set([new URL(startUrl).host, ...(options.allowedHosts ?? [])]);
     const headless = options.headless ?? false;
-    const browser = await chromium.launch({ headless, args: launchArgs(headless) });
+    const browser = await chromium.launch({
+      headless,
+      // WebRTC must not open its own connections around the proxy.
+      args: [...launchArgs(headless), ...(options.publicOnly ? ["--force-webrtc-ip-handling-policy=disable_non_proxied_udp"] : [])],
+      ...(options.publicOnly ? { proxy: { server: await egressProxy(), bypass: "<-loopback>" } } : {}),
+    });
     try {
       const context = await browser.newContext({ serviceWorkers: "block" });
       const page = await context.newPage();

@@ -1,6 +1,6 @@
 /**
  * Abuse, cost and concurrency guardrails for a shared deployment.
- * Plain in-memory bookkeeping: one court process, no database needed.
+ * Plain in-memory bookkeeping: one server process, no database needed.
  */
 
 export class QuotaError extends Error {
@@ -52,7 +52,7 @@ export function quotaConfig(env: NodeJS.ProcessEnv = process.env): QuotaConfig {
     maxLiveMs: int(env.LIVE_MAX_MINUTES, 10) * 60_000,
     maxTasks: int(env.MAX_TASKS, 2),
     maxVisitors: int(env.MAX_VISITORS, 40),
-    maxVisitorsPerIp: int(env.MAX_VISITORS_PER_IP, 4),
+    maxVisitorsPerIp: int(env.MAX_VISITORS_PER_IP, 8),
     visitorIdleMs: int(env.VISITOR_IDLE_MINUTES, 30) * 60_000,
     visitorMaxAgeMs: int(env.VISITOR_MAX_AGE_MINUTES, 240) * 60_000,
   };
@@ -62,8 +62,9 @@ export function quotaConfig(env: NodeJS.ProcessEnv = process.env): QuotaConfig {
 export class RateLimiter {
   private readonly hits = new Map<string, number[]>();
   private lastSweep = 0;
+  private readonly now: () => number;
 
-  constructor(private readonly now: () => number = () => Date.now()) {}
+  constructor(now: () => number = () => Date.now()) { this.now = now; }
 
   /** Records one hit and says whether it is within `limit` in the last `windowMs`. */
   allow(key: string, limit: number, windowMs: number): boolean {
@@ -98,29 +99,32 @@ export interface SessionUsage {
 
 export const freshUsage = (): SessionUsage => ({ tokens: 0, calls: 0, uploads: 0 });
 
-export type CallKind = "chat" | "speech-to-text" | "text-to-speech" | "document";
-
 const dayKey = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 
-const mb = (n: number) => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 1_000 ? `${Math.round(n / 1_000)}k` : String(n));
+const short = (n: number) => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 1_000 ? `${Math.round(n / 1_000)}k` : String(n));
 
 /** Checks and counts model spend against a visitor, their IP and the whole server. */
 export class SpendMeter {
   private day = "";
   private global: SessionUsage = freshUsage();
   private readonly byIp = new Map<string, SessionUsage>();
+  private readonly config: QuotaConfig;
+  private readonly now: () => number;
 
-  constructor(private readonly config: QuotaConfig, private readonly now: () => number = () => Date.now()) {}
+  constructor(config: QuotaConfig, now: () => number = () => Date.now()) {
+    this.config = config;
+    this.now = now;
+  }
 
-  /** Call before sending a request to Sarvam. Throws QuotaError when a limit is hit. */
-  before(usage: SessionUsage, ip: string, kind: CallKind): void {
+  /** Call before sending a request to Sarvam. Counts it, or throws QuotaError when a limit is hit. */
+  before(usage: SessionUsage, ip: string): void {
     this.rollover();
-    const ipUsage = this.byIp.get(ip) ?? freshUsage();
+    const ipUsage = this.ipUsage(ip);
     if (usage.calls >= this.config.sessionCalls) {
       throw new QuotaError("This session has used its usage allowance. Please come back later.");
     }
     if (usage.tokens >= this.config.sessionTokens) {
-      throw new QuotaError(`This session has used its ${mb(this.config.sessionTokens)} token allowance. Please come back later.`);
+      throw new QuotaError(`This session has used its ${short(this.config.sessionTokens)} token allowance. Please come back later.`);
     }
     if (ipUsage.tokens >= this.config.ipDailyTokens || ipUsage.calls >= this.config.ipDailyCalls) {
       throw new QuotaError("This network has reached today's usage limit. Please try again tomorrow.");
@@ -128,30 +132,26 @@ export class SpendMeter {
     if (this.global.tokens >= this.config.globalDailyTokens || this.global.calls >= this.config.globalDailyCalls) {
       throw new QuotaError("The shared demo has reached its daily usage limit. Please try again tomorrow.");
     }
-    void kind;
+    // Counted now, not afterwards, so requests sent together can't all slip under the limit.
+    for (const each of [usage, ipUsage, this.global]) each.calls += 1;
   }
 
-  /** Call after a Sarvam request completes. `tokens` is prompt + completion for chat, 0 otherwise. */
-  record(usage: SessionUsage, ip: string, kind: CallKind, tokens: number) {
+  /** Call after a chat reply with its prompt plus completion tokens. */
+  record(usage: SessionUsage, ip: string, tokens: number) {
     this.rollover();
-    usage.calls += 1;
-    usage.tokens += tokens;
-    this.global.calls += 1;
-    this.global.tokens += tokens;
-    const ipUsage = this.byIp.get(ip) ?? freshUsage();
-    ipUsage.calls += 1;
-    ipUsage.tokens += tokens;
-    this.byIp.set(ip, ipUsage);
-    void kind;
+    for (const each of [usage, this.ipUsage(ip), this.global]) each.tokens += tokens;
   }
 
-  /** Counts a billable upload against the visitor and their IP. */
-  recordUpload(usage: SessionUsage, ip: string): void {
-    this.rollover();
+  /** Counts an upload, or throws when the visitor has had their share. */
+  upload(usage: SessionUsage): void {
+    if (usage.uploads >= this.config.uploadsPerSession) throw new QuotaError("This session has reached its upload limit.");
     usage.uploads += 1;
-    const ipUsage = this.byIp.get(ip) ?? freshUsage();
-    ipUsage.uploads += 1;
-    this.byIp.set(ip, ipUsage);
+  }
+
+  private ipUsage(ip: string): SessionUsage {
+    let found = this.byIp.get(ip);
+    if (!found) this.byIp.set(ip, (found = freshUsage()));
+    return found;
   }
 
   private rollover() {
@@ -166,7 +166,8 @@ export class SpendMeter {
 /** Small counting semaphore for expensive jobs (browser tasks, videos). */
 export class Slots {
   private used = 0;
-  constructor(private readonly max: number) {}
+  private readonly max: number;
+  constructor(max: number) { this.max = max; }
 
   tryTake(): boolean {
     if (this.used >= this.max) return false;

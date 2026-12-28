@@ -80,7 +80,8 @@ async function withUi(
   page.on("pageerror", (error) => errors.push(error.message));
   try {
     await page.goto(server.url);
-    await page.getByRole("navigation").getByRole("button", { name: "और काम" }).click();
+    await page.getByRole("navigation").locator(".nav-more > button, [aria-haspopup]").first().click();
+    await page.getByRole("menuitem", { name: "और काम" }).click();
     await run(page);
     assert.deepEqual(errors, []);
   } finally {
@@ -110,6 +111,7 @@ async function talk(page: Page) {
 test("voice to submitted form: unclear speech is not approval, 'haan' is", async () => {
   const sarvam = fakeSarvam(["मेरी माँ के लिए यह फ़ॉर्म भर दो", "हाँ लेकिन तारीख बदलो", "हाँ"]);
   await withUi(sarvam, async (page) => {
+    await page.locator(".advanced-settings > summary").click();
     await page.getByText("जानकारी बोलकर सुनाएँ").click();
     await tapToTalk(page);
     const card = page.getByRole("alertdialog");
@@ -124,7 +126,7 @@ test("voice to submitted form: unclear speech is not approval, 'haan' is", async
     assert.doesNotMatch(await page.locator("ol").innerText(), /\{\{/);
     assert.ok(await page.locator(".view").evaluate((img: HTMLImageElement) => img.naturalWidth > 0));
     await page.getByRole("button", { name: "रसीद टेक्स्ट एडिटर में खोलें" }).click();
-    await page.getByText("/tmp/receipt.txt").waitFor();
+    await page.getByRole("link", { name: /receipt\.txt/ }).waitFor();
     assert.equal(receipts[0]!.values.length, 7);
     assert.match(await page.locator(".stats").innerText(), /4 model calls · 2100 tokens/);
   });
@@ -180,6 +182,7 @@ test("one sentence reads a website, then writes a note in a desktop app", async 
 
 test("a file path in the website box gets a clear message", async () => {
   await withUi(fakeSarvam([]), async (page) => {
+    await page.locator(".advanced-settings > summary").click();
     await page.getByLabel("वेबसाइट").fill("file:///home/me/index.html");
     await page.getByPlaceholder("या यहाँ लिखिए").fill("फ़ॉर्म भर दो");
     await page.keyboard.press("Enter");

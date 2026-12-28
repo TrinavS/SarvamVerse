@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { TABS, type FromUi, type Tab, type ToUi } from "../../src/protocol.ts";
+  import { TABS, type FromUi, type SavedFile, type Tab, type ToUi } from "../../src/protocol.ts";
+  import Downloads, { fileUrl } from "./Downloads.svelte";
   import { FORMS } from "../../src/legal/fields.ts";
   import { GUIDANCE } from "../../src/legal/guidance.ts";
   import { phraseLanguage } from "../../src/phrases.ts";
@@ -29,7 +30,7 @@
   let notes = $state("");
   let demoSite = $state("");
   let view = $state("");
-  let savedFile = $state("");
+  let savedFile = $state<SavedFile | null>(null);
   let connected = $state(true);
   /** The button is held, but the microphone may still be opening. */
   let opening = $state(false);
@@ -53,6 +54,8 @@
   let langOpen = $state(false);
   let scrolled = $state(false);
   let reconnecting = $state(false);
+  /** Why the server ended the connection, when it says so. */
+  let closedBecause = $state("");
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
   let retryCount = 0;
 
@@ -121,6 +124,7 @@
     socket = ws;
     ws.onopen = () => {
       connected = true;
+      closedBecause = "";
       reconnecting = false;
       retryCount = 0;
       saveSettings();
@@ -136,7 +140,10 @@
       desk.thinking = false;
       approval = script = question = stage = null;
       console.warn("[SarvamVerse] WebSocket closed:", event.code, event.reason || "(no reason)");
-      if (retryCount < 5) {
+      // Another tab took over, or the server is full. Retrying by itself would only fight that.
+      const final = event.code === 4001 || event.code === 4003;
+      closedBecause = final ? event.reason : "";
+      if (!final && retryCount < 5) {
         retryCount += 1;
         retryTimer = setTimeout(() => connectSocket(), 3000);
       }
@@ -239,9 +246,17 @@
     desk.receive(message);
     if (message.type === "live" && message.state === "off") { stopSound?.(); stopSound = null; }
     switch (message.type) {
-      case "ready": site = demoSite = message.site; saveSettings(); break;
+      case "ready":
+        site = demoSite = message.site;
+        // A shared server has no secret link, so drop an old one from the address bar.
+        if (message.shared) {
+          sessionStorage.removeItem("sarvamverse_token");
+          history.replaceState(null, "", location.pathname);
+        }
+        saveSettings();
+        break;
       case "transcript": heard = message.text; waiting = false; notice = ""; break;
-      case "started": running = true; steps = []; view = savedFile = ""; result = stats = stage = null; break;
+      case "started": running = true; steps = []; view = ""; savedFile = null; result = stats = stage = null; break;
       case "step": steps.push(message); break;
       case "view": view = message.image; break;
       case "view-closed": view = ""; break;
@@ -470,7 +485,7 @@
       <div class="conn-banner" role="status">
         <div>
           <strong>{t.offline}</strong>
-          <p class="reason">{t.offlineHint}</p>
+          <p class="reason">{closedBecause || t.offlineHint}</p>
         </div>
         <button type="button" class="btn-secondary" disabled={reconnecting} onclick={() => connectSocket(true)}>
           {reconnecting ? t.retrying : t.retry}
@@ -570,7 +585,7 @@
         <button type="button" disabled={running} aria-pressed={site === demoSite} onclick={() => pickSite(demoSite)}>{t.form}</button>
         <button type="button" disabled={running} aria-pressed={site.includes("wikipedia.org")}
           onclick={() => pickSite("https://en.wikipedia.org/wiki/Main_Page")}>{t.wiki}</button>
-        {#each [["Calculator", t.calculator], ["Notes", t.notes], ["Clocks", t.clocks]] as [name, label]}
+        {#each desk.desktop ? [["Calculator", t.calculator], ["Notes", t.notes], ["Clocks", t.clocks]] : [] as [name, label]}
           <button type="button" disabled={running} aria-pressed={site === `app:${name}`} onclick={() => pickSite(`app:${name}`)}>{label}</button>
         {/each}
       </div>
@@ -595,8 +610,10 @@
             onchange={(event) => pickSite(event.currentTarget.value.trim() || demoSite)} /></label>
           <label class="switch"><input type="checkbox" bind:checked={readBack} onchange={saveSettings} />{t.readBack}</label>
           <p>{t.readBackNote}</p>
-          <label class="switch"><input type="checkbox" bind:checked={showWindow} onchange={saveSettings} disabled={running} />{t.showWindow}</label>
-          <p>{t.showWindowNote}</p>
+          {#if desk.desktop}
+            <label class="switch"><input type="checkbox" bind:checked={showWindow} onchange={saveSettings} disabled={running} />{t.showWindow}</label>
+            <p>{t.showWindowNote}</p>
+          {/if}
         </div>
       </details>
     </div>
@@ -615,12 +632,12 @@
       <p class="summary">{result.summary}</p>
       {#if result.video}
         <!-- svelte-ignore a11y_media_has_caption: the captions are part of the picture -->
-        <video controls src="/video?token={encodeURIComponent(getToken())}&file={encodeURIComponent(result.video)}"></video>
-        <p class="reason">{result.video}</p>
-        <button type="button" class="receipt" onclick={() => send({ type: "show-video" })}>{t.showFolder}</button>
+        <video controls src={fileUrl(result.video, true)}></video>
+        <Downloads files={[result.video]} />
+        {#if desk.desktop}<button type="button" class="receipt" onclick={() => send({ type: "show-video" })}>{t.showFolder}</button>{/if}
       {/if}
       {#if savedFile}
-        <p class="reason">{t.saved} {savedFile}</p>
+        <Downloads label={t.saved} files={[savedFile]} />
       {:else if result.receipt}
         <button type="button" class="receipt" onclick={() => send({ type: "receipt" })}>{t.receipt}</button>
       {/if}

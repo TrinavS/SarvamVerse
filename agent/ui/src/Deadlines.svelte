@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Downloads from "./Downloads.svelte";
   import type { Desk } from "./desk.svelte.ts";
   import type { LegalText } from "./legal-text.ts";
   import type { FromUi } from "../../src/protocol.ts";
@@ -40,7 +41,7 @@
     {#if list.some(({ date }) => date && date >= today)}
       <div class="choices"><button type="button" class="yes" onclick={() => send({ type: "save-deadlines", of })}>{w.remind}</button></div>
       <p class="reason">{w.remindNote}</p>
-      {#if desk.reminders.length}<p class="reason" role="status">{l.saved} {desk.reminders.join(", ")}</p>{/if}
+      {#if desk.reminders.length}<Downloads label={l.saved} files={desk.reminders} />{/if}
     {/if}
   {/if}
 {/if}

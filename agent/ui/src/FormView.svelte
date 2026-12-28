@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Downloads from "./Downloads.svelte";
   import type { Desk } from "./desk.svelte.ts";
   import type { LegalText } from "./legal-text.ts";
   import type { FromUi } from "../../src/protocol.ts";
@@ -76,8 +77,8 @@
   <button type="button" class={["yes", { ticked: savedTick }]} disabled={!form.text || saving} onclick={() => { saving = true; savedTick = false; desk.files = []; send({ type: "form-save", text }); setTimeout(() => { saving = false; }, 60_000); }}>{saving ? l.saving : savedTick ? `✓ ${l.save}` : l.save}</button>
 </div>
 {#if desk.files.length}
-  <p class="reason" role="status">{l.saved} {desk.files.join(", ")}</p>
-  <button type="button" class="receipt" onclick={() => send({ type: "show-saved" })}>{l.showFolder}</button>
+  <Downloads label={l.saved} files={desk.files} />
+  {#if desk.desktop}<button type="button" class="receipt" onclick={() => send({ type: "show-saved" })}>{l.showFolder}</button>{/if}
 {/if}
 {#if form.kind === "report"}
   <h2>{l.evidence}</h2><ul>{#each guide.evidence as item}<li>{item}</li>{/each}</ul>

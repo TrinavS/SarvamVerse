@@ -1,6 +1,6 @@
 import type { Desktop } from "../desktop.ts";
 import { phraseLanguage } from "../phrases.ts";
-import type { Tab, ToUi } from "../protocol.ts";
+import type { SavedFile, Tab, ToUi } from "../protocol.ts";
 import type { RouteKind } from "../request.ts";
 import { sarvamRouter } from "../request.ts";
 import type { SarvamClient } from "../sarvam.ts";
@@ -40,6 +40,8 @@ export interface DeskOptions {
   apiKey: string;
   liveUrl?: string;
   folder?: string;
+  /** Makes a saved file downloadable by this page. */
+  share(path: string): SavedFile;
   desktop: Desktop;
   send(message: ToUi): void;
   say(text: string, language: string): void;
@@ -124,7 +126,7 @@ export class LegalDesk {
   private checks = new AbortController();
   private notice: { document: LegalDocument; masker: Masker; cancel: AbortController } | null = null;
   private case: { file: CaseFile; masker: Masker; cancel: AbortController } | null = null;
-  /** Kept only for the in-memory form flow; downloads use the server's file registry. */
+  /** The latest saved file, for showing in its folder. */
   private saved: string | null = null;
   private lawQuestion = "";
   private problem: { story: string; facts: Facts; masker: Masker } | null = null;
@@ -345,7 +347,7 @@ export class LegalDesk {
     const name = (of === "document" ? this.document : this.notice?.document)?.name;
     if (!ahead.length || !name) return;
     const file = await saveCalendar(calendar(ahead, name), this.options.folder);
-    this.options.send({ type: "saved", what: "reminders", files: [file] });
+    this.options.send({ type: "saved", what: "reminders", files: [this.options.share(file)] });
     await this.options.desktop.launch("gnome-calendar", [file]);
   }
 
@@ -462,7 +464,7 @@ export class LegalDesk {
       ({ id: i + 1, what: what[at], date, options: [], from: null, monthly: false, clause: 0, page: 0, quote: "" }));
     if (!deadlines.length) return;
     const file = await saveCalendar(calendar(deadlines, "SarvamVerse"), this.options.folder);
-    this.options.send({ type: "saved", what: "problem", files: [file] });
+    this.options.send({ type: "saved", what: "problem", files: [this.options.share(file)] });
     await this.options.desktop.launch("gnome-calendar", [file]);
   }
 
@@ -549,7 +551,7 @@ export class LegalDesk {
     const { state } = open.file;
     const file = await saveCase({ name, story: state.story, events: state.events ?? [], parts: open.file.parts(), language }, this.options.folder);
     this.saved = file;
-    this.options.send({ type: "saved", what: "case", files: [file] });
+    this.options.send({ type: "saved", what: "case", files: [this.options.share(file)] });
   }
 
   private async describeCall(text: string, signal: AbortSignal) {
@@ -773,9 +775,11 @@ export class LegalDesk {
     if (!this.form || missingFields(this.form.kind, this.form.values).length || !text.trim()) return;
     const files = await saveDocument(text, this.form.kind, this.options.folder);
     this.saved = files[0]!;
-    this.options.send({ type: "saved", what: "form", files });
+    this.options.send({ type: "saved", what: "form", files: files.map((file) => this.options.share(file)) });
   }
 
-  /** Files are offered as downloads by the page; nothing is opened on the host. */
-  async showSaved(): Promise<void> {}
+  /** Only reaches a real folder on the user's own computer. A shared server's desktop does nothing. */
+  async showSaved(): Promise<void> {
+    if (this.saved) await this.options.desktop.launch("nautilus", ["--select", this.saved]);
+  }
 }

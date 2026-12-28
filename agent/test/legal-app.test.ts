@@ -69,7 +69,14 @@ async function withApp(sarvam: ReturnType<typeof fake>, run: (page: Page, launch
     await server.close();
   }
 }
-const tab = (page: Page, name: string) => page.getByRole("navigation").getByRole("button", { name }).click();
+const tab = async (page: Page, name: string) => {
+  const nav = page.getByRole("navigation");
+  const direct = nav.getByRole("button", { name });
+  if (await direct.isVisible()) return direct.click();
+  // The less used screens are under "More".
+  await nav.getByRole("button", { name: /^More/ }).click();
+  await nav.getByRole("menuitem", { name }).click();
+};
 const type = async (page: Page, text: string) => {
   await page.getByPlaceholder("Or type here").fill(text);
   await page.keyboard.press("Enter");
@@ -362,6 +369,7 @@ test("in the app: a problem becomes a route, a comparison shows new figures, and
     await page.getByLabel("Choose the newer version").setInputFiles(POLICY);
     await page.getByText("No changes were found in the text.").waitFor();
     await tab(page, "Scam help");
+    await page.locator(".trusted-details > summary").click();
     await page.getByLabel("Name").fill("Asha");
     await page.getByLabel("Mobile number").fill("9876543210");
     await page.getByRole("button", { name: "Save", exact: true }).click();

@@ -37,7 +37,11 @@ async function printPdf(browser: Browser, html: string): Promise<Buffer> {
 /** Its own settings folder, so it works while the user has LibreOffice open. */
 const convert = (work: string, source: string, to: string, input: string[] = []) => run("libreoffice", [
   `-env:UserInstallation=${pathToFileURL(join(work, "profile"))}`, "--headless", ...input, "--convert-to", to, "--outdir", work, source,
-], { timeout: 60_000 });
+], {
+  timeout: 60_000,
+  // Uploaded files are converted here, so LibreOffice gets no secrets and no way out to the network.
+  env: { ...process.env, SARVAM_API_KEY: "", INDIANKANOON_TOKEN: "", http_proxy: "http://127.0.0.1:9", https_proxy: "http://127.0.0.1:9" },
+});
 
 async function inWorkFolder<T>(job: (work: string) => Promise<T>): Promise<T> {
   const work = await mkdtemp(join(tmpdir(), "sarvamverse-legal-"));
@@ -145,7 +149,7 @@ async function toPdf(browser: Browser, work: string, { id, data, type }: CasePar
   }
   await writeFile(source, data, { mode: 0o600 });
   if (type === "docx") {
-    await convert(work, source, "pdf");
+    await convert(work, source, "pdf", ["--infilter=MS Word 2007 XML"]);
     return readFile(join(work, `file-${id}.pdf`));
   }
   // A damaged or locked PDF would stop all the others from being joined.

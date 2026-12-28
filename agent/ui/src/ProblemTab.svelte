@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Downloads from "./Downloads.svelte";
   import type { Desk } from "./desk.svelte.ts";
   import type { LegalText } from "./legal-text.ts";
   import type { FromUi } from "../../src/protocol.ts";
@@ -62,7 +63,7 @@
     <button type="button" onclick={() => send({ type: "problem-case" })}>{w.addCase}</button>
     {#if plan.reminders.length}<button type="button" onclick={() => send({ type: "problem-reminders" })}>{w.remind}</button>{/if}
   </div>
-  {#if desk.problemFiles.length}<p class="reason">{w.saved} {desk.problemFiles.join(", ")}</p>{/if}
+  {#if desk.problemFiles.length}<Downloads label={w.saved} files={desk.problemFiles} />{/if}
   {#if plan.reminders.length}<ul>{#each plan.reminders as item}<li>{item.date}: {item.what[at]}</li>{/each}</ul>{/if}
 
   <h2>{w.evidence}</h2>

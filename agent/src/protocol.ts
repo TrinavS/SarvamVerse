@@ -17,7 +17,7 @@ import type { TrapResult } from "./legal/traps.ts";
 import type { Review, VideoStage } from "./video.ts";
 
 /** Messages between the local page and the runtime. Change VERSION if a shape changes. */
-export const VERSION = 8;
+export const VERSION = 9;
 
 /** A generated file the visitor can download from their own session. */
 export interface SavedFile {
@@ -102,7 +102,7 @@ export interface Stats {
 }
 
 export type ToUi =
-  | { type: "ready"; version: number; site: string; desktop: boolean }
+  | { type: "ready"; version: number; site: string; desktop: boolean; shared: boolean }
   /** The agent moved to a desktop app, so there is no website picture. */
   | { type: "view-closed" }
   | { type: "transcript"; text: string; language: string }

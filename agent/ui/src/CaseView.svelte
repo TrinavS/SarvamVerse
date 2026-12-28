@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Downloads from "./Downloads.svelte";
   import type { Desk } from "./desk.svelte.ts";
   import type { LegalText } from "./legal-text.ts";
   import type { FromUi } from "../../src/protocol.ts";
@@ -59,8 +60,8 @@
   <div class="field"><label for="case-name">{w.yourName}</label><input id="case-name" bind:value={name} /></div>
   <div class="choices"><button type="button" class="yes" disabled={desk.caseState === "saving"} onclick={save}>{desk.caseState === "saving" ? l.saving : w.saveCase}</button></div>
   {#if desk.caseFiles.length}
-    <p class="reason" role="status">{l.saved} {desk.caseFiles.join(", ")}</p>
-    <button type="button" class="receipt" onclick={() => send({ type: "show-saved" })}>{l.showFolder}</button>
+    <Downloads label={l.saved} files={desk.caseFiles} />
+    {#if desk.desktop}<button type="button" class="receipt" onclick={() => send({ type: "show-saved" })}>{l.showFolder}</button>{/if}
   {/if}
 {/if}
 <p>{w.certificate}</p>

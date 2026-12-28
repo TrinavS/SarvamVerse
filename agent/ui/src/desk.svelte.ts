@@ -1,4 +1,4 @@
-import type { FormState, ProblemState, Tab, ToUi } from "../../src/protocol.ts";
+import type { FormState, ProblemState, SavedFile, Tab, ToUi } from "../../src/protocol.ts";
 import type { Comparison } from "../../src/legal/compare.ts";
 import type { Contact } from "../../src/legal/contact.ts";
 import type { Judgment } from "../../src/legal/judgments.ts";
@@ -23,6 +23,8 @@ export type Result<T> = T | "busy" | null | undefined;
 /** What the legal screens show. The server owns the real state. */
 export class Desk {
   tab = $state<Tab>("home");
+  /** True when the app runs on the user's own desktop, so folders can be opened. */
+  desktop = $state(false);
   thinking = $state(false);
   document = $state<LegalDocument | null>(null);
   problem = $state<Of<"document-problem">["problem"] | null>(null);
@@ -38,19 +40,19 @@ export class Desk {
   /** The full-screen warning was closed by the user. */
   dismissed = $state(false);
   form = $state<FormState | null>(null);
-  files = $state<string[]>([]);
+  files = $state<SavedFile[]>([]);
   traps = $state<Result<TrapResult>>();
   deadlines = $state<Record<"document" | "notice", Result<Deadline[]>>>({ document: undefined, notice: undefined });
   /** Dates that could not be explained. */
   unread = $state({ document: 0, notice: 0 });
   /** The calendar file, once it is saved. */
-  reminders = $state<string[]>([]);
+  reminders = $state<SavedFile[]>([]);
   findings = $state<ClaimCheck[]>([]);
   notice = $state<string | null>(null);
   noticeCheck = $state<Result<NoticeCheck>>();
   case = $state<CaseState | null>(null);
   caseState = $state<"idle" | "busy" | "failed" | "saving">("idle");
-  caseFiles = $state<string[]>([]);
+  caseFiles = $state<SavedFile[]>([]);
 
   protections = $state<Result<ProtectionResult>>();
   comparison = $state<Comparison | null>();
@@ -59,11 +61,12 @@ export class Desk {
   /** Not "problem", which is a problem with the uploaded file. */
   problem_ = $state<ProblemState | null>(null);
   problemFailed = $state(false);
-  problemFiles = $state<string[]>([]);
+  problemFiles = $state<SavedFile[]>([]);
   contact = $state<Contact | null>(null);
 
   receive(message: ToUi): void {
     switch (message.type) {
+      case "ready": this.desktop = message.desktop; break;
       case "tab": this.tab = message.tab; break;
       case "thinking": this.thinking = true; break;
       case "document":

@@ -291,7 +291,8 @@ test("in the app: add notes, edit the script and diagram, watch the video, and g
     page.setDefaultTimeout(40_000);
     await page.goto(server.url);
     await page.getByRole("button", { name: "English" }).click();
-    await page.getByRole("navigation").getByRole("button", { name: "Other tasks" }).click();
+    await page.getByRole("navigation").getByRole("button", { name: /^More/ }).click();
+    await page.getByRole("menuitem", { name: "Other tasks" }).click();
     await page.getByText("How it works (optional)").click();
     await page.getByLabel("Add a README or PDF").setInputFiles({ name: "README.md", mimeType: "text/markdown", buffer: Buffer.from("The engine is written in C++.") });
     await page.getByLabel("Add a README or PDF").setInputFiles("samples/policy.pdf");

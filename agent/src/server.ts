@@ -46,6 +46,10 @@ export interface ServerOptions {
   /** The website used until the user picks another. */
   site: string;
   port?: number;
+  /** Interface to listen on. Defaults to 127.0.0.1; use "0.0.0.0" inside a container or behind a host such as Render. */
+  hostname?: string;
+  /** Public URL when behind a reverse proxy that terminates HTTPS, e.g. https://my-app.onrender.com. */
+  publicUrl?: string;
   /** Overrides the user's "show window" setting. */
   headless?: boolean;
   fetchFn?: typeof fetch;
@@ -73,24 +77,38 @@ export async function startServer(options: ServerOptions) {
   if (lan) options = { ...options, desktop: NO_DESKTOP };
   const scheme = lan ? "https" : "http";
   const token = randomBytes(24).toString("base64url");
+  const bindAddress = options.hostname ?? lan?.address ?? "127.0.0.1";
+  const publicOrigin = options.publicUrl ? new URL(options.publicUrl).origin : undefined;
+  const behindProxy = publicOrigin !== undefined || options.hostname !== undefined;
   let host = "";
 
+  // Checking Host and Origin stops other websites reaching this server through a DNS trick or CSRF.
+  const trusted = (request: IncomingMessage): boolean => {
+    if (!hasToken(request, token)) return false;
+    const origin = request.headers.origin;
+    if (!origin) return false;
+    if (request.headers.host === host && origin === `${scheme}://${host}`) return true;
+    if (!behindProxy) return false;
+    const proto = String(request.headers["x-forwarded-proto"] ?? scheme).split(",")[0]!.trim();
+    return origin === publicOrigin || origin === `${proto}://${request.headers.host}`;
+  };
+  const hostMatches = (request: IncomingMessage): boolean => behindProxy || request.headers.host === host;
+
   const handle = async (request: IncomingMessage, response: ServerResponse) => {
-    // Checking Host stops other websites reaching this server through a DNS trick.
     const path = new URL(request.url ?? "/", "http://localhost").pathname;
     if (path === "/video") {
-      const video = request.headers.host === host && hasToken(request, token) ? session?.video : null;
+      const video = hostMatches(request) && hasToken(request, token) ? session?.video : null;
       if (video) return sendVideo(request, response, video);
     }
     if (["/document", "/compare", "/notes", "/notice", "/case"].includes(path) && request.method === "POST") {
-      const current = isTrusted(request, `${scheme}://${host}`, token) ? session : null;
+      const current = trusted(request) ? session : null;
       if (!current) return void response.writeHead(403, HEADERS).end();
       if (path === "/notes") return receiveNotes(request, response, current.client);
       return path === "/document" ? receiveDocument(request, response, current.desk) : receiveEvidence(path, request, response, current.desk);
     }
     const isSpaRoute = path === "/" || path === "/app" || /^\/(problem|law|document|listen|scam|draft|tasks)$/.test(path);
     const file = isSpaRoute ? "index.html" : path.slice(1);
-    const known = request.headers.host === host && /^(index\.html|assets\/[\w-]+(\.[\w-]+)*)$/.test(file);
+    const known = hostMatches(request) && /^(index\.html|assets\/[\w-]+(\.[\w-]+)*)$/.test(file);
     const body = known ? await readFile(new URL(file, UI_DIR)).catch(() => null) : null;
     response.writeHead(body ? 200 : 404, {
       ...HEADERS, "Content-Type": (body && TYPES[extname(file)]) || "text/plain",
@@ -102,7 +120,7 @@ export async function startServer(options: ServerOptions) {
   const sockets = new WebSocketServer({ noServer: true, maxPayload: MAX_MESSAGE_BYTES });
   let session: Session | null = null;
   http.on("upgrade", (request, socket, head) => {
-    if (!isTrusted(request, `${scheme}://${host}`, token)) {
+    if (!trusted(request)) {
       socket.end("HTTP/1.1 403 Forbidden\r\n\r\n");
       return;
     }
@@ -124,13 +142,13 @@ export async function startServer(options: ServerOptions) {
 
   await new Promise<void>((resolve, reject) => {
     http.once("error", reject);
-    http.listen(options.port ?? 0, lan ? lan.address : "127.0.0.1", resolve);
+    http.listen(options.port ?? 0, bindAddress, resolve);
   });
-  host = `${lan ? lan.address : "127.0.0.1"}:${(http.address() as AddressInfo).port}`;
+  host = `${bindAddress}:${(http.address() as AddressInfo).port}`;
 
   return {
     /** The token follows #, so browsers never send it in requests or referrers. */
-    url: `${scheme}://${host}/#${token}`,
+    url: `${publicOrigin ?? `${scheme}://${host}`}/#${token}`,
     host,
     token,
     async close() {
@@ -148,10 +166,6 @@ function hasToken(request: IncomingMessage, token: string): boolean {
   const given = Buffer.from(new URL(request.url ?? "/", "http://localhost").searchParams.get("token") ?? "");
   const expected = Buffer.from(token);
   return given.length === expected.length && timingSafeEqual(given, expected);
-}
-
-function isTrusted(request: IncomingMessage, origin: string, token: string): boolean {
-  return request.headers.host === new URL(origin).host && request.headers.origin === origin && hasToken(request, token);
 }
 
 async function readUpload(request: IncomingMessage): Promise<Buffer> {

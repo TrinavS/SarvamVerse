@@ -51,6 +51,12 @@ type Handle = ElementHandle<HTMLElement>;
 /** Hidden browsers draw 3D without the graphics card unless asked, at about 6 pictures a second instead of 60. */
 export const GPU = ["--use-angle=gl-egl", "--enable-gpu", "--ignore-gpu-blocklist"];
 
+/** Flags for containers and hosts such as Render: no GPU, a small /dev/shm and no Chromium sandbox helper. */
+export function launchArgs(headless: boolean): string[] {
+  if (process.env.CONTAINER || process.env.RENDER) return ["--no-sandbox", "--disable-dev-shm-usage"];
+  return headless ? GPU : [];
+}
+
 const ACTION_TIMEOUT_MS = 5_000;
 const MAX_ELEMENTS = 80;
 /** Article pages have hundreds of links, and every one costs tokens. */
@@ -76,7 +82,7 @@ export class AgentBrowser implements Surface {
   static async open(startUrl: string, options: { headless?: boolean; allowedHosts?: string[] } = {}) {
     const hosts = new Set([new URL(startUrl).host, ...(options.allowedHosts ?? [])]);
     const headless = options.headless ?? false;
-    const browser = await chromium.launch({ headless, args: headless ? GPU : [] });
+    const browser = await chromium.launch({ headless, args: launchArgs(headless) });
     try {
       const context = await browser.newContext({ serviceWorkers: "block" });
       const page = await context.newPage();

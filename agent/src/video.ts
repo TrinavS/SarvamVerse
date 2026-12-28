@@ -7,7 +7,7 @@ import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { chromium } from "playwright";
 import type { Approval } from "./agent.ts";
-import { GPU, type AgentBrowser, type PageElement } from "./browser.ts";
+import { launchArgs, type AgentBrowser, type PageElement } from "./browser.ts";
 import { composePage, VIDEO_SIZE, type Cue } from "./compose.ts";
 import type { Diagram } from "./diagram.ts";
 import { cleanupFor, Explorer, findBox, MAX_STEPS, offeredSteps, planSteps, SITE_SIZE, usableSteps, type Shot } from "./explore.ts";
@@ -215,7 +215,7 @@ async function record(
 ): Promise<Recording> {
   const page = join(work, "compose.html");
   await writeFile(page, composePage(shots, shots.map(({ file }) => basename(file)), diagram));
-  const browser = await chromium.launch({ headless: true, args: GPU });
+  const browser = await chromium.launch({ headless: true, args: launchArgs(true) });
   const stop = () => void browser.close().catch(() => {});
   signal.addEventListener("abort", stop, { once: true });
   try {

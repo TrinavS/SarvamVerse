@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { chromium, type Browser } from "playwright";
+import { launchArgs } from "../browser.ts";
 import type { CaseEvent } from "./casefile.ts";
 import type { DocLanguage } from "./fields.ts";
 
@@ -58,7 +59,7 @@ export async function saveDocument(text: string, name: string, folder = LEGAL_DI
     const html = toHtml(text);
     const source = join(work, "document.html");
     await writeFile(source, html, { mode: 0o600 });
-    const browser = await chromium.launch();
+    const browser = await chromium.launch({ headless: true, args: launchArgs(true) });
     const pdf = await printPdf(browser, html).finally(() => browser.close());
     const base = await newFile(folder, name);
     // "wx" never replaces an existing file.
@@ -110,7 +111,7 @@ ${story ? `<h2>${w.story}</h2><p>${escape(story).replace(/\n/g, "<br>")}</p>` : 
 <h2>${w.files}</h2>${parts.length ? `<ol>${parts.map((part) => `<li>${escape(part.name)}<br><span class="hash">${w.print}: ${part.hash}</span></li>`).join("")}</ol>` : `<p>${w.none}</p>`}
 <p><small>${w.note}</small></p>`);
   return inWorkFolder(async (work) => {
-    const browser = await chromium.launch();
+    const browser = await chromium.launch({ headless: true, args: launchArgs(true) });
     const pieces: string[] = [];
     const write = async (data: Buffer) => {
       const file = join(work, `piece-${pieces.length}.pdf`);

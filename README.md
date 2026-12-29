@@ -32,6 +32,7 @@ Limits, as environment variables (defaults in brackets):
 | `GLOBAL_DAILY_TOKEN_LIMIT` (4000000), `GLOBAL_DAILY_CALL_LIMIT` (8000) | Sarvam use by everyone in one day |
 | `IP_DAILY_TOKEN_LIMIT` (500000), `IP_DAILY_CALL_LIMIT` (1200) | One network in one day |
 | `SESSION_TOKEN_LIMIT` (150000), `SESSION_CALL_LIMIT` (300), `SESSION_UPLOAD_LIMIT` (12) | One visitor |
+| `IP_DAILY_UPLOAD_LIMIT` (60), `GLOBAL_DAILY_UPLOAD_LIMIT` (600) | Uploads by one network and by everyone in one day |
 | `MAX_VISITORS` (40), `MAX_VISITORS_PER_IP` (8), `MAX_TASKS` (2), `LIVE_MAX_MINUTES` (10) | Load |
 | `PUBLIC_CUSTOM_SITES=0` | Allows only the demo form and Wikipedia |
 

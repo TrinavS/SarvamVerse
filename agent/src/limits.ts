@@ -23,6 +23,9 @@ export interface QuotaConfig {
   globalDailyCalls: number;
   /** Document / case / notice uploads per visitor session. */
   uploadsPerSession: number;
+  /** Uploads one IP address and the whole server may handle per UTC day. */
+  ipDailyUploads: number;
+  globalDailyUploads: number;
   /** Longest single live-listening session. */
   maxLiveMs: number;
   /** Concurrent browser-agent tasks across the whole server. */
@@ -49,6 +52,8 @@ export function quotaConfig(env: NodeJS.ProcessEnv = process.env): QuotaConfig {
     globalDailyTokens: int(env.GLOBAL_DAILY_TOKEN_LIMIT, 4_000_000),
     globalDailyCalls: int(env.GLOBAL_DAILY_CALL_LIMIT, 8_000),
     uploadsPerSession: int(env.SESSION_UPLOAD_LIMIT, 12),
+    ipDailyUploads: int(env.IP_DAILY_UPLOAD_LIMIT, 60),
+    globalDailyUploads: int(env.GLOBAL_DAILY_UPLOAD_LIMIT, 600),
     maxLiveMs: int(env.LIVE_MAX_MINUTES, 10) * 60_000,
     maxTasks: int(env.MAX_TASKS, 2),
     maxVisitors: int(env.MAX_VISITORS, 40),
@@ -142,10 +147,16 @@ export class SpendMeter {
     for (const each of [usage, this.ipUsage(ip), this.global]) each.tokens += tokens;
   }
 
-  /** Counts an upload, or throws when the visitor has had their share. */
-  upload(usage: SessionUsage): void {
+  /** Counts an upload against the visitor, their network and the day, or throws when a limit is hit. */
+  upload(usage: SessionUsage, ip = "unknown"): void {
+    this.rollover();
+    const ipUsage = this.ipUsage(ip);
     if (usage.uploads >= this.config.uploadsPerSession) throw new QuotaError("This session has reached its upload limit.");
+    if (ipUsage.uploads >= this.config.ipDailyUploads) throw new QuotaError("This network has reached today's upload limit. Please try again tomorrow.");
+    if (this.global.uploads >= this.config.globalDailyUploads) throw new QuotaError("The shared demo has reached today's upload limit. Please try again tomorrow.");
     usage.uploads += 1;
+    ipUsage.uploads += 1;
+    this.global.uploads += 1;
   }
 
   private ipUsage(ip: string): SessionUsage {

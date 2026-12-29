@@ -104,7 +104,9 @@ export async function startServer(options: ServerOptions) {
   const scheme = lan ? "https" : "http";
   const token = randomBytes(24).toString("base64url");
   const bindAddress = options.hostname ?? lan?.address ?? "127.0.0.1";
-  const publicOrigin = options.publicUrl ? new URL(options.publicUrl).origin : undefined;
+  const publicUrl = options.publicUrl ? new URL(options.publicUrl) : undefined;
+  const publicOrigin = publicUrl?.origin;
+  const publicHost = publicUrl?.host.toLowerCase();
   const behindProxy = publicOrigin !== undefined || options.hostname !== undefined;
   let host = "";
 
@@ -120,16 +122,32 @@ export async function startServer(options: ServerOptions) {
     return visitors.get(visitorId(request) ?? "") ?? null;
   };
 
+  const header = (request: IncomingMessage, name: string) => {
+    const value = request.headers[name];
+    return (Array.isArray(value) ? value[0] : value) ?? "";
+  };
+  const firstHeader = (request: IncomingMessage, name: string) => header(request, name).split(",")[0]!.trim().toLowerCase();
+
   // Checking Host and Origin stops other websites reaching this server through a DNS trick or CSRF.
+  const hostMatches = (request: IncomingMessage): boolean => {
+    const actual = firstHeader(request, "host");
+    if (!behindProxy) return actual === host.toLowerCase();
+    if (publicHost) {
+      // Some proxies rewrite Host and pass the public one here. Both must still name this service.
+      return actual === publicHost || firstHeader(request, "x-forwarded-host") === publicHost;
+    }
+    // Behind a proxy without a configured public URL, accept the host the proxy forwarded.
+    return actual.length > 0;
+  };
   const sameOrigin = (request: IncomingMessage): boolean => {
     const origin = request.headers.origin;
     if (!origin) return false;
-    if (request.headers.host === host && origin === `${scheme}://${host}`) return true;
-    if (!behindProxy) return false;
-    const proto = String(request.headers["x-forwarded-proto"] ?? scheme).split(",")[0]!.trim();
-    return origin === publicOrigin || origin === `${proto}://${request.headers.host}`;
+    if (publicOrigin) return origin === publicOrigin && hostMatches(request);
+    if (!behindProxy) return firstHeader(request, "host") === host.toLowerCase() && origin === `${scheme}://${host}`;
+    const proto = firstHeader(request, "x-forwarded-proto") || scheme;
+    const requestHost = firstHeader(request, "x-forwarded-host") || firstHeader(request, "host");
+    return hostMatches(request) && origin === `${proto}://${requestHost}`;
   };
-  const hostMatches = (request: IncomingMessage): boolean => behindProxy || request.headers.host === host;
   const refuse = (response: ServerResponse, status: number, text = "") =>
     void response.writeHead(status, { ...HEADERS, "Content-Type": "text/plain" }).end(text);
 
@@ -154,7 +172,7 @@ export async function startServer(options: ServerOptions) {
       if (visitor.uploading || !shared.uploads.tryTake()) return refuse(response, 429, "busy");
       visitor.uploading = true;
       try {
-        shared.meter.upload(visitor.usage);
+        shared.meter.upload(visitor.usage, visitor.ip);
         await receive();
       } catch (error) {
         if (!(error instanceof QuotaError)) throw error;
@@ -170,11 +188,12 @@ export async function startServer(options: ServerOptions) {
     const file = isSpaRoute ? "index.html" : path.slice(1);
     const known = hostMatches(request) && /^(index\.html|assets\/[\w-]+(\.[\w-]+)*)$/.test(file);
     const body = known ? await readFile(new URL(file, UI_DIR)).catch(() => null) : null;
-    const secure = publicOrigin?.startsWith("https:") ?? false;
+    const secure = publicUrl ? publicUrl.protocol === "https:" : behindProxy && firstHeader(request, "x-forwarded-proto") === "https";
+    const existing = shared ? visitorId(request) : null;
     response.writeHead(body ? 200 : 404, {
       ...HEADERS, "Content-Type": (body && TYPES[extname(file)]) || "text/plain",
       ...(secure ? { "Strict-Transport-Security": "max-age=31536000" } : {}),
-      ...(shared && body && file === "index.html" && !visitorId(request) ? { "Set-Cookie": newCookie(secure), "Cache-Control": "no-store" } : {}),
+      ...(shared && body && file === "index.html" && !(existing && visitors.has(existing)) ? { "Set-Cookie": newCookie(secure), "Cache-Control": "no-store" } : {}),
     });
     response.end(body ?? "Not found");
   };
@@ -222,14 +241,20 @@ export async function startServer(options: ServerOptions) {
   http.on("upgrade", (request, socket, head) => {
     socket.on("error", () => socket.destroy());
     const id = shared ? visitorId(request) : null;
-    if (!sameOrigin(request) || !(shared ? id : hasToken(request, token))) {
+    const ip = clientIp(request, behindProxy);
+    // Refused handshakes are rate-limited too, so they can't be used to flood the process.
+    if (shared && !shared.limiter.allow(`upgrade ${ip}`, 120, 60_000)) {
+      socket.end("HTTP/1.1 429 Too Many Requests\r\n\r\n");
+      return;
+    }
+    if (!hostMatches(request) || !sameOrigin(request) || !(shared ? id : hasToken(request, token))) {
       socket.end("HTTP/1.1 403 Forbidden\r\n\r\n");
       return;
     }
     sockets.handleUpgrade(request, socket, head, (ws) => {
       // A too large or broken message closes this connection only.
       ws.on("error", () => ws.terminate());
-      const visitor = shared ? admit(id!, clientIp(request, behindProxy)) : owner;
+      const visitor = shared ? admit(id!, ip) : owner;
       if (typeof visitor === "string") {
         ws.send(JSON.stringify({ type: "notice", text: visitor } satisfies ToUi));
         ws.close(4003, visitor);
@@ -409,8 +434,8 @@ class Session {
       kanoonToken: options.kanoonToken, fetchFn: options.fetchFn,
     });
     ws.on("message", (raw, isBinary) => {
-      if (isBinary) return this.desk.liveAudio(raw as Buffer);
       if (shared && !shared.limiter.allow(`messages ${visitor.ip}`, 120, 60_000)) return this.warn("You're going too fast. Please wait a minute.");
+      if (isBinary) return this.desk.liveAudio(raw as Buffer);
       const message = parseMessage(String(raw));
       if (!message) return this.send({ type: "notice", text: "The page sent something unexpected" });
       this.receive(message).catch((error: unknown) => {
@@ -763,27 +788,33 @@ export function parseMessage(raw: string): FromUi | null {
   const of = data.of === "document" || data.of === "notice";
   const written = data.language === "en" || data.language === "hi";
   const valid =
-    data.type === "settings" ? typeof data.readBack === "boolean" && typeof data.showWindow === "boolean" && text("site") && text("language") && text("notes") && (data.notes as string).length <= 20_000
-    : data.type === "audio" ? text("data") && reply
+    data.type === "settings" ? typeof data.readBack === "boolean" && typeof data.showWindow === "boolean" && text("site") && text("language") && text("notes") &&
+      (data.site as string).length <= 2_048 && (data.language as string).length <= 32 && (data.notes as string).length <= 20_000
+    : data.type === "audio" ? text("data") && (data.data as string).length <= 2_500_000 && reply
     : data.type === "text" ? text("text") && (data.text as string).length <= 5_000 && reply
     : data.type === "script" ? id(data.id) && (data.yes === null || typeof data.yes === "boolean") &&
-      [data.sentences, data.labels].every((list) => Array.isArray(list) && list.every((line) => typeof line === "string" && line.length <= 1000))
+      [data.sentences, data.labels].every((list) => Array.isArray(list) && list.length <= 200 && list.every((line) => typeof line === "string" && line.length <= 1000))
     : data.type === "approve" ? id(data.id) && typeof data.yes === "boolean"
     : data.type === "tab" ? TABS.some((tab) => tab === data.tab)
     : data.type === "live-stop" ? typeof data.speak === "boolean"
     : data.type === "form-start" ? FORM_KINDS.some((kind) => kind === data.form) && (data.language === "en" || data.language === "hi")
     : data.type === "form-language" ? data.language === "en" || data.language === "hi"
-    : data.type === "form-set" ? text("key") && text("value") && (data.value as string).length <= 5_000
+    : data.type === "form-set" ? text("key") && (data.key as string).length <= 200 && text("value") && (data.value as string).length <= 5_000
     : data.type === "form-save" ? text("text") && (data.text as string).length <= 40_000
-    : data.type === "deadline-date" ? of && id(data.id) && text("date")
+    : data.type === "deadline-date" ? of && id(data.id) && text("date") && (data.date as string).length <= 20
     : data.type === "save-deadlines" ? of
-    : data.type === "problem-set" ? CATEGORIES.some((category) => category === data.category) && text("party") && text("date") && typeof data.amount === "number"
-    : data.type === "contact-save" ? text("name") && text("phone")
-    : data.type === "confirm-start" ? Array.isArray(data.picks) && data.picks.every(id) && written
+    : data.type === "problem-set" ? CATEGORIES.some((category) => category === data.category) && text("party") && (data.party as string).length <= 500 &&
+      text("date") && (data.date as string).length <= 20 && typeof data.amount === "number"
+    : data.type === "contact-save" ? text("name") && (data.name as string).length <= 200 && text("phone") && (data.phone as string).length <= 100
+    : data.type === "confirm-start" ? Array.isArray(data.picks) && data.picks.length <= 200 && data.picks.every(id) && written
     : data.type === "case-remove" ? id(data.id)
     : data.type === "case-build" ? text("story") && (data.story as string).length <= 20_000
-    : data.type === "case-save" ? text("name") && text("story") && written && Array.isArray(data.events) && data.events.length <= 200 && data.events.every((event) =>
-      typeof event === "object" && event !== null && id(event.source) && [event.date, event.what, event.quote].every((value) => typeof value === "string" && value.length <= 2_000))
+    : data.type === "case-save" ? text("name") && (data.name as string).length <= 200 && text("story") && (data.story as string).length <= 20_000 && written &&
+      Array.isArray(data.events) && data.events.length <= 200 && data.events.every((event) =>
+      typeof event === "object" && event !== null && id(event.source) &&
+      typeof event.date === "string" && event.date.length <= 20 &&
+      typeof event.what === "string" && event.what.length <= 2_000 &&
+      typeof event.quote === "string" && event.quote.length <= 2_000)
     : ["find-traps", "find-protections", "find-judgments", "problem-draft", "problem-reminders", "problem-case", "problem-clear", "find-deadlines", "forget-notice", "case-open", "case-close", "forget-document", "live-start", "form-close", "show-saved"].includes(data.type as string) || data.type === "cancel" || data.type === "receipt" || data.type === "show-video";
   return valid ? (data as unknown as FromUi) : null;
 }

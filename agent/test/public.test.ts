@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { request as httpRequest } from "node:http";
 import { test } from "node:test";
 import { chromium } from "playwright";
 import { WebSocket } from "ws";
@@ -42,6 +43,39 @@ test("a stranger gets in by the clean address, but other websites can't", async 
     assert.equal((await fetch(`http://${server.host}//`)).status, 400);
     assert.equal((await fetch(`http://${server.host}/healthz`)).status, 200);
     second.close();
+  } finally {
+    await server.close();
+  }
+});
+
+test("a hosted app only answers its public host and origin", async () => {
+  const server = await startServer({ ...options, publicUrl: "https://sarvamverse.example" });
+  const port = Number(server.host.slice(server.host.lastIndexOf(":") + 1));
+  const get = (headers: Record<string, string>) => new Promise<{ status: number; headers: Record<string, string | string[] | undefined> }>((resolve, reject) => {
+    const request = httpRequest({ host: "127.0.0.1", port, path: "/app", headers }, (response) => {
+      response.resume();
+      response.on("end", () => resolve({ status: response.statusCode ?? 0, headers: response.headers }));
+    });
+    request.on("error", reject);
+    request.end();
+  });
+  const connect = (host: string, origin: string, cookie: string) => new Promise<WebSocket | string>((resolve) => {
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/`, { origin, headers: { host, cookie } });
+    ws.on("open", () => resolve(ws));
+    ws.on("error", (error) => resolve(error.message));
+  });
+  try {
+    assert.equal((await get({ host: "evil.example" })).status, 404);
+    const good = await get({ host: "sarvamverse.example" });
+    assert.equal(good.status, 200);
+    const cookie = String(good.headers["set-cookie"]);
+    assert.match(cookie, /HttpOnly; SameSite=Strict; Secure/);
+    const session = cookie.split(";")[0]!;
+    assert.match(String(await connect("sarvamverse.example", "https://evil.example", session)), /403/);
+    assert.match(String(await connect("evil.example", "https://sarvamverse.example", session)), /403/);
+    const live = await connect("sarvamverse.example", "https://sarvamverse.example", session);
+    assert.ok(live instanceof WebSocket);
+    live.close();
   } finally {
     await server.close();
   }
@@ -106,4 +140,16 @@ test("spending stops at the visitor's, the network's and the day's limit", () =>
   assert.throws(() => meter.before(freshUsage(), "a"), /network/);
   meter.before(freshUsage(), "b");
   assert.throws(() => meter.before(freshUsage(), "c"), /daily/);
+});
+
+test("uploads stop at the visitor's, the network's and the day's limit", () => {
+  const meter = new SpendMeter({ ...quotaConfig({}), uploadsPerSession: 2, ipDailyUploads: 3, globalDailyUploads: 4 });
+  const one = freshUsage();
+  meter.upload(one, "a");
+  meter.upload(one, "a");
+  assert.throws(() => meter.upload(one, "a"), /session has reached/);
+  meter.upload(freshUsage(), "a");
+  assert.throws(() => meter.upload(freshUsage(), "a"), /network/);
+  meter.upload(freshUsage(), "b");
+  assert.throws(() => meter.upload(freshUsage(), "c"), /shared demo/);
 });
